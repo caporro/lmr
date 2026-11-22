@@ -3,4 +3,8 @@ dist/
 .env
 .env.*
 data/
+*-data/
+secrets/
+.private/
+evidence/
 .DS_Store

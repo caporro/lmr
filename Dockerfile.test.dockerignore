@@ -7,3 +7,5 @@ data
 secrets
 evidence
 upstream.tar
+*-data
+.private

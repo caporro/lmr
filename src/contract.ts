@@ -16,7 +16,7 @@ const reservedNames = new Set([
   "DATA_DIR", "MAX_CONCURRENT_RUNS", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
 ]);
 const reservedPrefixes = [
-  "LRP_", "AGY_", "CODEX_", "RUNNER_", "LD_", "DYLD_", "NODE_", "NPM_", "BASH_", "ZSH_",
+  "LRP_", "AGY_", "CODEX_", "CLAUDE_", "ANTHROPIC_", "MCP_", "RUNNER_", "LD_", "DYLD_", "NODE_", "NPM_", "BASH_", "ZSH_",
   "PYTHON", "PERL", "RUBY", "BUNDLE_", "GIT_", "DBUS_", "XDG_", "TLS_", "SSL_", "LC_",
 ];
 export const envName = z.string().regex(namePattern).refine(name => {

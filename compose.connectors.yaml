@@ -1,0 +1,68 @@
+# Connect an existing private Codex runner and an isolated Claude Code runner.
+# See docs/connectors.md before the first start. No provider credentials enter the gateway.
+services:
+  claude:
+    build: {context: ., target: claude-code}
+    image: lm-runner:claude-local
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    cpus: 0.75
+    environment:
+      RUNNER_ID: ${CLAUDE_RUNNER_ID:-claude1}
+      RUNNER_NAME: Claude Code Runner
+      HOST: 0.0.0.0
+      PORT: 4100
+      TLS_PROXY: '1'
+      MAX_CONCURRENT_RUNS: '1'
+      LRP_TOKEN_FILE: /run/secrets/claude_token
+      LRP_SECRETS_KEY_FILE: /run/secrets/claude_storage_key
+      CLAUDE_MODELS: ${CLAUDE_MODELS:-sonnet,opus,haiku}
+    tmpfs: ['/tmp:uid=1000,gid=1000,mode=1777,size=128m']
+    volumes: ['./claude-data:/data']
+    secrets: [claude_token, claude_storage_key]
+    networks: [connectors]
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+  gateway:
+    build: {context: ., target: mcp-gateway}
+    image: lm-runner:mcp-local
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.25
+    environment:
+      MCP_PUBLIC_ORIGIN: ${MCP_PUBLIC_ORIGIN:?set the public HTTPS origin}
+      MCP_RUNNERS_FILE: /etc/lrp/runners.json
+      MCP_STORAGE_KEY_FILE: /run/secrets/gateway_storage_key
+      MCP_LOGIN_SECRET_FILE: /run/secrets/gateway_login_key
+      MCP_ADMIN_TOKEN_FILE: /run/secrets/gateway_admin_token
+    ports: ['127.0.0.1:${MCP_PORT:-4500}:4500']
+    tmpfs: ['/tmp:uid=1000,gid=1000,mode=1777,size=32m']
+    volumes: ['./gateway-data:/data', './runners.json:/etc/lrp/runners.json:ro']
+    secrets: [claude_token, codex_token, gateway_storage_key, gateway_login_key, gateway_admin_token]
+    networks: [connectors, codex]
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+networks:
+  connectors:
+  codex:
+    external: true
+    name: ${CODEX_NETWORK:?set the existing private Codex network}
+secrets:
+  claude_token: {file: ./secrets/claude_token}
+  claude_storage_key: {file: ./secrets/claude_storage_key}
+  codex_token: {file: '${CODEX_TOKEN_PATH:?set the existing private Codex token path}'}
+  gateway_storage_key: {file: ./secrets/gateway_storage_key}
+  gateway_login_key: {file: ./secrets/gateway_login_key}
+  gateway_admin_token: {file: ./secrets/gateway_admin_token}

@@ -38,6 +38,27 @@ ENTRYPOINT ["start-codex"]
 CMD ["node", "dist/main-codex.js"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 CMD ["node", "/app/healthcheck-codex.mjs"]
 
+FROM runtime AS claude-code
+USER root
+ARG CLAUDE_VERSION=2.1.312
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates python3 git \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install --global --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_VERSION}" \
+ && claude --version
+COPY --chmod=0755 docker/start-claude.sh /usr/local/bin/start-claude
+COPY docker/healthcheck-claude.mjs /app/healthcheck-claude.mjs
+ENV HOME=/data/claude-home CLAUDE_CONFIG_DIR=/data/claude CLAUDE_VERSION=${CLAUDE_VERSION} CLAUDE_SANDBOX_MODE=container DISABLE_AUTOUPDATER=1
+USER node
+ENTRYPOINT ["start-claude"]
+CMD ["node", "dist/main-claude.js"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 CMD ["node", "/app/healthcheck-claude.mjs"]
+
+FROM runtime AS mcp-gateway
+ENV PORT=4500
+CMD ["node", "dist/main-gateway.js"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 CMD ["node", "--input-type=module", "-e", "const r=await fetch('http://127.0.0.1:'+process.env.PORT+'/health');if(!r.ok)process.exit(1)"]
+
 FROM runtime AS antigravity
 USER root
 RUN usermod -d /data/antigravity node
