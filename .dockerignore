@@ -8,3 +8,5 @@ test
 secrets
 evidence
 upstream.tar
+*-data
+.private

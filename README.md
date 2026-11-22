@@ -10,6 +10,14 @@ ambiente della missione, tool Telegram del core, consumi e quote dell'account.
 Per build, login, servizio persistente, isolamento e test vedere [Runner Codex](docs/codex.md).
 La configurazione di esempio è in `compose.codex.yaml`; il target Antigravity descritto sotto resta disponibile.
 
+## Claude Code e gateway MCP
+
+Il target `claude-code` esegue missioni con la CLI ufficiale e il proprio abbonamento
+Claude. Il target separato `mcp-gateway` collega client MCP remoti ai runner privati:
+OAuth con PKCE, pubblicazione delle missioni, avvio e raccolta durevole dei risultati.
+Non cambia il protocollo LRP dei runner. Configurazione, primo accesso, strumenti,
+limiti e procedura di ripristino sono descritti in [Connettori MCP e Claude](docs/connectors.md).
+
 ## Un container per runner
 
 Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale nel workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. I modelli disponibili dipendono dall’account collegato.

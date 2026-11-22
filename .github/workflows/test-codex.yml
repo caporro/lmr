@@ -1,4 +1,4 @@
-name: Test Codex adapter
+name: Test runners and MCP gateway
 on:
   pull_request:
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: '26.13.1'
           cache: npm
-      - name: Test original core and Codex adapter without provider credentials
+      - name: Test original core, provider adapters and MCP gateway without credentials
         run: |
           npm ci --no-audit --no-fund
           npm test
@@ -24,3 +24,9 @@ jobs:
         run: |
           docker build --target codex -t lm-runner:codex-ci .
           docker run --rm lm-runner:codex-ci codex --version
+      - name: Build and smoke-test Claude Code and gateway images
+        run: |
+          docker build --target claude-code -t lm-runner:claude-ci .
+          docker run --rm lm-runner:claude-ci claude --version
+          docker build --target mcp-gateway -t lm-runner:mcp-ci .
+          docker run --rm --entrypoint node lm-runner:mcp-ci --check dist/main-gateway.js
