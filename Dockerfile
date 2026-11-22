@@ -5,16 +5,20 @@ FROM base AS build
 COPY package*.json tsconfig.json ./
 RUN npm ci --no-audit --no-fund
 COPY src ./src
-RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+RUN npm run build
+
+FROM build AS runner-deps
+RUN npm prune --omit=dev --omit=optional --no-audit --no-fund
+
+FROM build AS copilot-deps
+RUN npm prune --omit=dev --no-audit --no-fund
 
 FROM base AS agy-install
 ARG TARGETARCH
 COPY docker/antigravity-releases.json docker/install-antigravity.mjs /tmp/lrp-install/
 RUN node /tmp/lrp-install/install-antigravity.mjs "$TARGETARCH"
 
-FROM base AS runtime
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
+FROM base AS runtime-base
 COPY package.json ./
 RUN mkdir /data && chown node:node /data
 ENV NODE_ENV=production HOST=0.0.0.0 DATA_DIR=/data
@@ -22,17 +26,38 @@ USER node
 EXPOSE 4100
 CMD ["node", "dist/main.js"]
 
-FROM runtime AS antigravity
+FROM runtime-base AS runtime
+COPY --from=runner-deps /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+
+FROM runtime-base AS keyring-runtime
 USER root
-RUN usermod -d /data/antigravity node
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates dbus-daemon gnome-keyring libsecret-tools python3 \
  && rm -rf /var/lib/apt/lists/*
+ENV XDG_RUNTIME_DIR=/tmp/lrp-session DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/lrp-session/bus
+
+FROM keyring-runtime AS copilot
+ENV COPILOT_VERSION=1.0.114
+RUN usermod -d /data/copilot node \
+ && npm install --global --no-audit --no-fund "@github/copilot@${COPILOT_VERSION}" \
+ && npm cache clean --force
+ENV HOME=/data/copilot COPILOT_HOME=/data/copilot/.copilot COPILOT_AUTO_UPDATE=false
+COPY --from=copilot-deps /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --chmod=0755 docker/start-keyring.sh /usr/local/bin/start-copilot
+USER node
+ENTRYPOINT ["start-copilot"]
+CMD ["node", "dist/main-copilot.js"]
+
+FROM keyring-runtime AS antigravity
+RUN usermod -d /data/antigravity node
+COPY --from=runner-deps /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
 COPY --from=agy-install /usr/local/bin/agy /usr/local/bin/agy
-COPY --chmod=0755 docker/start-antigravity.sh /usr/local/bin/start-antigravity
+COPY --chmod=0755 docker/start-keyring.sh /usr/local/bin/start-antigravity
 COPY --chmod=0755 docker/import-antigravity-home.sh /usr/local/bin/import-antigravity-home
-ENV HOME=/data/antigravity AGY_VERSION=1.5.14 XDG_RUNTIME_DIR=/tmp/lrp-session DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/lrp-session/bus
-ENV AGY_SANDBOX_MODE=container
+ENV HOME=/data/antigravity AGY_VERSION=1.5.14 AGY_SANDBOX_MODE=container
 USER node
 ENTRYPOINT ["start-antigravity"]
 CMD ["node", "dist/main.js"]

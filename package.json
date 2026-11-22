@@ -22,5 +22,8 @@
     "@types/node": "26.6.6",
     "@types/yauzl": "3.4.0",
     "typescript": "7.0.2"
+  },
+  "optionalDependencies": {
+    "@microsoft/copilot-sdk": "2.0.1"
   }
 }

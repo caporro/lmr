@@ -4,11 +4,41 @@ Runner autonomo per il protocollo LRP v1. Un client pubblica un pacchetto ZIP co
 
 ## Un container per runner
 
-Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale nel workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. I modelli disponibili dipendono dall’account collegato.
+Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale nel workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. Il target `copilot` include GitHub Copilot CLI 1.0.114 e Microsoft Copilot SDK 2.0.1. I modelli disponibili dipendono dall’account collegato.
 
-Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservano SQLite in `/data/runner/`, i progetti persistenti in `/data/missions/` e il profilo di Antigravity in `/data/antigravity/`. Ogni altro adattatore può usare la propria cartella, ad esempio `/data/codex/` o `/data/pi/`. Nell’immagine Antigravity il portachiavi e il materiale per sbloccarlo sono nel profilo del relativo harness. Chi amministra il volume può accedere a quelle credenziali. Usare un volume dedicato per ogni istanza attiva.
+Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservano SQLite in `/data/runner/`, i progetti persistenti in `/data/missions/` e il profilo di Antigravity in `/data/antigravity/`. Copilot usa `/data/copilot/`. Ogni immagine conserva il portachiavi Linux e il materiale per sbloccarlo nel profilo del proprio harness. Chi amministra il volume può accedere a quelle credenziali. Usare un volume dedicato per ogni istanza attiva.
 
-Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. La CLI gestisce separatamente l’accesso all’account Google. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
+Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. La CLI della variante gestisce l’accesso all’account Google o GitHub. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
+
+## Runner Copilot e login da browser
+
+Per provare il target dal checkout, crea un’istanza Compose dedicata. Il file di ambiente seguente assegna alla nuova istanza una porta, un’identità, un volume e due chiavi propri.
+
+```sh
+docker build --target copilot -t lmr-copilot:local .
+(
+  set -euC
+  umask 077
+  printf 'COMPOSE_PROJECT_NAME=lm-cop1\nRUNNER_ID=cop1\nLRP_PORT=4110\nLMR_IMAGE=lmr-copilot:local\nLRP_TOKEN=%s\nLRP_SECRETS_KEY=%s\n' \
+    "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env.copilot
+)
+docker compose --env-file .env.copilot up -d --pull never runner
+docker compose --env-file .env.copilot exec runner copilot login --device-code
+```
+
+Apri l’indirizzo GitHub mostrato nel terminale, anche dal browser di un altro computer. Inserisci il codice, scegli l’account con accesso a Copilot e conferma. Attendi la conferma nel terminale. Il runner legge lo stesso profilo della CLI a ogni nuova esecuzione. Riusa il file di ambiente e il volume Compose dopo un riavvio o un aggiornamento. [Login GitHub Copilot da terminale](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+
+```sh
+. ./.env.copilot
+base="http://127.0.0.1:$LRP_PORT"
+auth="Authorization: Bearer $LRP_TOKEN"
+curl -fsS -H "$auth" "$base/v1/health"
+curl -fsS -H "$auth" "$base/v1/parameters"
+```
+
+Prima del login lo stato dell’harness è `login_required`. Dopo l’autorizzazione, `ready` indica che il runtime riesce anche a leggere il catalogo dei modelli. Per provare una missione usa la procedura «Pubblicare ed eseguire una missione» più sotto. Il workflow di pubblicazione produce i tag `ghcr.io/caporro/lmr:copilot` e `ghcr.io/caporro/lmr:copilot-<SHA>`. Per usare un tag pubblicato sulla VM impostalo in `LMR_IMAGE` e avvia Compose con `--pull always`.
+
+Per ogni run l’adattatore avvia un runtime SDK su stdio e passa le istruzioni di `agent` alla sessione. Il tool `run_script` esegue file in `package/` o `scripts/` tramite Node, Python, sh o bash e riceve le variabili dichiarate dalla missione. Gli script girano come utente del container e devono essere fidati. Copilot può usare i tool per i file del workspace e, se la missione lo prevede, `lrp-invia_messaggio` per Telegram. I consumi provengono dagli eventi per modello e le quote da `account.getQuota`. [SDK TypeScript](https://github.com/microsoft/copilot-sdk/tree/main/nodejs) · [Metriche](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/usage-and-billing.md)
 
 ## Immagine Antigravity su GHCR
 
