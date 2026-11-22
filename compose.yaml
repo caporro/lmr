@@ -1,9 +1,6 @@
 services:
   runner:
-    image: lm-runner:antigravity
-    build:
-      context: .
-      target: antigravity
+    image: ${LMR_IMAGE:-ghcr.io/caporro/lmr:antigravity}
     init: true
     restart: unless-stopped
     ports:

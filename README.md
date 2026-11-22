@@ -10,6 +10,16 @@ Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservan
 
 Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. La CLI gestisce separatamente l’accesso all’account Google. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
 
+## Immagine Antigravity su GHCR
+
+Il workflow GitHub Actions esegue i test a ogni push su `main` e pubblica il target Docker `antigravity` per Linux amd64 e arm64. Il tag `ghcr.io/caporro/lmr:antigravity` segue `main`. Per scegliere una revisione precisa, imposta `LMR_IMAGE=ghcr.io/caporro/lmr:antigravity-<SHA completo del commit>` nel file di ambiente Compose. Puoi anche usare il riferimento `ghcr.io/caporro/lmr@sha256:…` mostrato nel riepilogo del workflow.
+
+Sulla VM copia il solo `compose.yaml` e accedi una volta a GHCR come utente che esegue Docker. Al prompt della password incolla un personal access token GitHub **classic** con `read:packages`, associato a un account con accesso in lettura al pacchetto privato. Il login a GHCR serve per scaricare l’immagine ed è condiviso fra i tre runner. Ogni runner conserva il proprio token LRP e il proprio login Google. [Autenticazione GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+
+```sh
+docker login ghcr.io -u NOME_UTENTE_GITHUB
+```
+
 ## Primo accesso da una VM senza browser
 
 Connettersi alla VM via SSH. Nella cartella del progetto, preparare il file `.env` una volta. Sul sistema ospite bastano Docker con Compose, una shell e OpenSSL. Il comando protegge il file da sovrascritture.
@@ -22,7 +32,7 @@ Connettersi alla VM via SSH. Nella cartella del progetto, preparare il file `.en
   storage_key=$(openssl rand -hex 32)
   printf 'COMPOSE_PROJECT_NAME=lm-agy1\nRUNNER_ID=agy1\nLRP_PORT=4100\nLRP_TOKEN=%s\nLRP_SECRETS_KEY=%s\n' "$token" "$storage_key" > .env
 )
-docker compose up -d --build
+docker compose up -d --pull always runner
 docker compose exec runner agy acp --login
 ```
 
@@ -45,7 +55,26 @@ curl -fsS -H "$auth" "$base/v1/health"
 curl -fsS -H "$auth" "$base/v1/parameters"
 ```
 
-La configurazione Compose espone la porta su loopback. Per collegare un client remoto tramite HTTPS, configurare un reverse proxy oppure `TLS_CERT_FILE` e `TLS_KEY_FILE` sul runner. Per tre abbonamenti usare tre istanze della stessa immagine, con identificativo, token, porta e volume propri.
+La configurazione Compose espone la porta su loopback. Per collegare un client remoto tramite HTTPS, configurare un reverse proxy oppure `TLS_CERT_FILE` e `TLS_KEY_FILE` sul runner.
+
+### Tre account sulla stessa VM
+
+Usa lo stesso `compose.yaml` e un progetto Compose per ciascun account. Prepara un file per progetto, ad esempio `~/.config/lm-runner/lm-agy2.env`, con `RUNNER_ID`, `LRP_PORT`, `LRP_TOKEN` e `LRP_SECRETS_KEY` distinti come nell’esempio di primo accesso. Compose crea un volume `<progetto>_runner-data` per ciascuno. Per aggiornare un runner già installato riusa il suo nome di progetto, la porta, il file di ambiente e le chiavi originali.
+
+Se il primo runner è già attivo, avvia gli altri due dalla cartella del Compose con i rispettivi file di ambiente:
+
+```sh
+for progetto in lm-agy2 lm-agy3; do
+  (
+    set -a
+    file="$HOME/.config/lm-runner/$progetto.env"
+    . "$file" || exit 1
+    docker compose -f compose.yaml --env-file "$file" -p "$progetto" up -d --pull always runner
+  ) || break
+done
+```
+
+Al primo avvio esegui `docker exec -it lm-agy2-runner-1 agy acp --login`, poi ripeti per `lm-agy3-runner-1` selezionando l’altro account Google. Docker riutilizza i layer dell’immagine scaricata per tutti i progetti.
 
 ### Aggiornamento dal layout a due volumi
 
@@ -54,11 +83,11 @@ Prima di avviare la nuova immagine, arrestare l’istanza precedente dalla sua c
 Per trasferire un login già configurato, montare il vecchio volume del profilo in sola lettura per un’importazione una tantum. Esempio per il progetto Compose `lm-agy1`, dalla nuova configurazione:
 
 ```sh
-docker compose build
+docker pull ghcr.io/caporro/lmr:antigravity
 docker volume inspect lm-agy1_agy-home lm-agy1_runner-data >/dev/null &&
 docker run --rm --entrypoint import-antigravity-home \
   --mount type=volume,src=lm-agy1_agy-home,dst=/legacy-home,readonly \
-  --mount type=volume,src=lm-agy1_runner-data,dst=/data lm-runner:antigravity
+  --mount type=volume,src=lm-agy1_runner-data,dst=/data ghcr.io/caporro/lmr:antigravity
 ```
 
 Dopo un’importazione riuscita avviare `docker compose up -d --remove-orphans` e verificare con `docker compose exec runner agy models`. L’importazione copia il profilo in blocco e si ferma se esiste già una destinazione. Il volume di origine resta disponibile. Per una nuova installazione basta la procedura di primo accesso.
@@ -231,6 +260,13 @@ Per verificare un’istanza Compose di prova già autenticata, compilare il prog
 La risposta finale dell’harness alimenta `text`. I file in `output/` diventano allegati e `result.json` alla radice del run alimenta `data`. Il runner registra i contatori di consumo che la CLI comunica per quel run. L’adattatore dichiara `runUsage: true` per questi contatori e `accountLimits: true` per le quote dell’abbonamento.
 
 ## Sviluppo e test
+
+Per provare una modifica locale dalla cartella dei sorgenti:
+
+```sh
+docker build --target antigravity -t lm-runner:antigravity .
+LMR_IMAGE=lm-runner:antigravity docker compose up -d --pull never runner
+```
 
 ```sh
 npm ci
