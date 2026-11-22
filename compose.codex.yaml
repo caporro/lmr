@@ -1,0 +1,42 @@
+services:
+  runner:
+    build:
+      context: .
+      target: codex
+    image: lm-runner:codex
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    cpus: 1.0
+    environment:
+      RUNNER_ID: ${RUNNER_ID:-codex1}
+      RUNNER_NAME: ${RUNNER_NAME:-Codex Runner}
+      HOST: 0.0.0.0
+      PORT: 4100
+      TLS_PROXY: '1'
+      MAX_CONCURRENT_RUNS: '1'
+      LRP_TOKEN_FILE: /run/secrets/lrp_token
+      LRP_SECRETS_KEY_FILE: /run/secrets/lrp_storage_key
+      CODEX_MODELS: ${CODEX_MODELS:-}
+      CODEX_SANDBOX_MODE: container
+    ports:
+      - '127.0.0.1:${LRP_PORT:-4101}:4100'
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777,size=256m
+    volumes:
+      - runner-data:/data
+    secrets: [lrp_token, lrp_storage_key]
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+volumes:
+  runner-data:
+secrets:
+  lrp_token:
+    file: ${LRP_TOKEN_PATH:?set LRP_TOKEN_PATH to a private token file}
+  lrp_storage_key:
+    file: ${LRP_STORAGE_KEY_PATH:?set LRP_STORAGE_KEY_PATH to a private encryption key file}

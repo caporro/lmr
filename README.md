@@ -2,6 +2,14 @@
 
 Runner autonomo per il protocollo LRP v1. Un client pubblica un pacchetto ZIP con missione, agente, skill e allegati. Il runner conserva la versione ricevuta, esegue le scadenze sul proprio calendario e conserva i risultati fino alla conferma di ritiro. Per avviare o ritirare una missione basta un client HTTP con il token dell’istanza.
 
+## Variante Codex
+
+Il target Docker `codex` aggiunge un harness Codex CLI con login ChatGPT allo stesso core LRP.
+Supporta catalogo modelli ed effort, missioni non interattive, calendario, workspace persistenti,
+ambiente della missione, tool Telegram del core, consumi e quote dell'account.
+Per build, login, servizio persistente, isolamento e test vedere [Runner Codex](docs/codex.md).
+La configurazione di esempio è in `compose.codex.yaml`; il target Antigravity descritto sotto resta disponibile.
+
 ## Un container per runner
 
 Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale nel workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. I modelli disponibili dipendono dall’account collegato.

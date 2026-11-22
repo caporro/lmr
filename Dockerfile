@@ -22,6 +22,22 @@ USER node
 EXPOSE 4100
 CMD ["node", "dist/main.js"]
 
+FROM runtime AS codex
+USER root
+ARG CODEX_VERSION=0.171.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates python3 git \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install --global --no-audit --no-fund "@openai/codex@${CODEX_VERSION}" \
+ && codex --version
+COPY --chmod=0755 docker/start-codex.sh /usr/local/bin/start-codex
+COPY docker/healthcheck-codex.mjs /app/healthcheck-codex.mjs
+ENV HOME=/data/codex CODEX_HOME=/data/codex CODEX_VERSION=${CODEX_VERSION} CODEX_SANDBOX_MODE=container
+USER node
+ENTRYPOINT ["start-codex"]
+CMD ["node", "dist/main-codex.js"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 CMD ["node", "/app/healthcheck-codex.mjs"]
+
 FROM runtime AS antigravity
 USER root
 RUN usermod -d /data/antigravity node
