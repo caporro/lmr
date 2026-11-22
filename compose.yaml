@@ -1,0 +1,23 @@
+services:
+  runner:
+    image: lm-runner:antigravity
+    build:
+      context: .
+      target: antigravity
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${LRP_PORT:-4100}:4100"
+    environment:
+      RUNNER_ID: ${RUNNER_ID:?set RUNNER_ID}
+      LRP_TOKEN: ${LRP_TOKEN:?set LRP_TOKEN}
+      LRP_SECRETS_KEY: ${LRP_SECRETS_KEY:-}
+      LRP_ENV_ALLOW: ${LRP_ENV_ALLOW:-}
+      TLS_PROXY: "1"
+      AGY_MODELS: ${AGY_MODELS:-}
+      AGY_SANDBOX_MODE: ${AGY_SANDBOX_MODE:-container}
+      MAX_CONCURRENT_RUNS: ${MAX_CONCURRENT_RUNS:-1}
+    volumes:
+      - runner-data:/data
+volumes:
+  runner-data:
