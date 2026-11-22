@@ -20,6 +20,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26.13.1'
+      - name: Install the Pi CLI for loopback integration tests
+        run: |
+          version=$(sed -n 's/^ENV LRP_PI_VERSION=//p' Dockerfile)
+          npm install --prefix "$RUNNER_TEMP/pi" --no-audit --no-fund "@earendil-works/pi-coding-agent@$version"
+          echo "LRP_TEST_PI_BIN=$RUNNER_TEMP/pi/node_modules/.bin/pi" >> "$GITHUB_ENV"
       - name: Test the runner
         run: |
           npm ci --no-audit --no-fund
@@ -35,6 +40,8 @@ jobs:
         include:
           - target: antigravity
             cli: agy
+          - target: pi
+            cli: pi
           - target: copilot
             cli: copilot
     concurrency:

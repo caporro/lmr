@@ -6,6 +6,7 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { channelId, Problem, type SendTool } from "../contract.js";
 import { http } from "../http.js";
 
@@ -15,11 +16,48 @@ const argumentsSchema = z.strictObject({
   testo: z.string().min(1).max(8192),
 });
 
-// A private loopback endpoint for a single harness invocation. Its capability
-// cannot authenticate against the runner API or select another run.
-export async function openMessageTool(messages: SendTool, signal: AbortSignal) {
+export interface RunTool {
+  definition: Tool;
+  available?(): boolean;
+  call(args: unknown, signal: AbortSignal): Promise<string>;
+}
+
+export function messageTool(messages: SendTool): RunTool {
+  return {
+    available: () => messages.destinations().length > 0,
+    get definition(): Tool {
+      const destinations = messages.destinations();
+      return {
+        name,
+        description: "Invia un messaggio Telegram a una destinazione della missione.",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["destinazione", "testo"],
+          properties: {
+            destinazione: { type: "string", enum: destinations.map(d => d.id), description: JSON.stringify(destinations) },
+            testo: { type: "string", description: "Testo del messaggio (fino a 4096 caratteri)" },
+          },
+        },
+      };
+    },
+    async call(args, active) {
+      const input = argumentsSchema.safeParse(args);
+      if (!input.success) throw new Problem(422, "invalid_arguments", "Unknown tool or invalid arguments");
+      await messages.send(input.data.destinazione, input.data.testo, active);
+      return "Messaggio inviato";
+    },
+  };
+}
+
+export function openMessageTool(messages: SendTool, signal: AbortSignal) {
+  return openRunTools([messageTool(messages)], signal);
+}
+
+// Each endpoint and bearer capability belong to one invocation.
+export async function openRunTools(tools: RunTool[], signal: AbortSignal, bodyLimit = 65536) {
   const token = randomBytes(32).toString("hex");
-  const app = http(token, { bodyLimit: 65536 });
+  const app = http(token, { bodyLimit });
   const lifetime = new AbortController();
   const active = AbortSignal.any([signal, lifetime.signal]);
   app.post("/mcp", async (req, reply) => {
@@ -32,60 +70,20 @@ export async function openMessageTool(messages: SendTool, signal: AbortSignal) {
       { name: "lrp", version: "1.0" },
       { capabilities: { tools: {} } },
     );
-    mcp.setRequestHandler(ListToolsRequestSchema, async () => {
-      const destinations = messages.destinations();
-      if (!destinations.length) return { tools: [] };
-      return {
-        tools: [
-          {
-            name,
-            description:
-              "Invia un messaggio Telegram a una destinazione della missione.",
-            inputSchema: {
-              type: "object",
-              additionalProperties: false,
-              required: ["destinazione", "testo"],
-              properties: {
-                destinazione: {
-                  type: "string",
-                  enum: destinations.map((d) => d.id),
-                  description: JSON.stringify(destinations),
-                },
-                testo: {
-                  type: "string",
-                  description: "Testo del messaggio (fino a 4096 caratteri)",
-                },
-              },
-            },
-          },
-        ],
-      };
-    });
-    mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-      const input = argumentsSchema.safeParse(params.arguments);
-      if (params.name !== name || !input.success)
-        return {
-          isError: true,
-          content: [
-            { type: "text", text: "Unknown tool or invalid arguments" },
-          ],
-        };
+    mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: tools.filter(tool => tool.available?.() !== false).map(tool => tool.definition),
+    }));
+    mcp.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
+      const tool = tools.find(t => t.definition.name === params.name);
       try {
-        await messages.send(input.data.destinazione, input.data.testo, active);
-        return { content: [{ type: "text", text: "Messaggio inviato" }] };
+        if (!tool) throw new Error("Unknown tool");
+        const text = await tool.call(params.arguments, AbortSignal.any([active, extra.signal]));
+        return { content: [{ type: "text", text }] };
       } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text:
-                error instanceof Problem
-                  ? error.message
-                  : "Invio non confermato",
-            },
-          ],
-        };
+        return { isError: true, content: [{ type: "text", text:
+          error instanceof Problem ? error.message :
+          params.name === name ? "Invio non confermato" : "Tool failed: check the workspace path and arguments",
+        }] };
       }
     });
     await mcp.connect(transport);
@@ -107,8 +105,8 @@ export async function openMessageTool(messages: SendTool, signal: AbortSignal) {
     config: {
       serverUrl: address + "/mcp",
       headers: { Authorization: "Bearer " + token },
-      enabledTools: [name],
-      tools: { [name]: { eager: true } },
+      enabledTools: tools.map(t => t.definition.name),
+      tools: Object.fromEntries(tools.map(t => [t.definition.name, { eager: true }])),
     },
     async close() {
       lifetime.abort();

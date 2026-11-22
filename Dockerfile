@@ -30,6 +30,17 @@ FROM runtime-base AS runtime
 COPY --from=runner-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 
+FROM runtime AS pi
+USER root
+ENV LRP_PI_VERSION=1.6.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates python3 \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install --global --no-audit --no-fund "@earendil-works/pi-coding-agent@${LRP_PI_VERSION}" \
+ && npm cache clean --force
+USER node
+CMD ["node", "dist/main-pi.js"]
+
 FROM runtime-base AS keyring-runtime
 USER root
 RUN apt-get update \

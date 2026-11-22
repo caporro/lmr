@@ -4,11 +4,38 @@ Runner autonomo per il protocollo LRP v1. Un client pubblica un pacchetto ZIP co
 
 ## Un container per runner
 
-Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale nel workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. Il target `copilot` include GitHub Copilot CLI 1.0.114 e Microsoft Copilot SDK 2.0.1. I modelli disponibili dipendono dall’account collegato.
+Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale e fornendole gli strumenti per il workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. Il target `copilot` include GitHub Copilot CLI 1.0.114 e Microsoft Copilot SDK 2.0.1. Il target `pi` include Pi CLI 1.6.0 e usa le API a consumo.
 
-Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservano SQLite in `/data/runner/`, i progetti persistenti in `/data/missions/` e il profilo di Antigravity in `/data/antigravity/`. Copilot usa `/data/copilot/`. Ogni immagine conserva il portachiavi Linux e il materiale per sbloccarlo nel profilo del proprio harness. Chi amministra il volume può accedere a quelle credenziali. Usare un volume dedicato per ogni istanza attiva.
+Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservano SQLite in `/data/runner/`, i progetti persistenti in `/data/missions/` e il profilo di Antigravity in `/data/antigravity/`. Copilot usa `/data/copilot/`. Antigravity e Copilot conservano il portachiavi Linux e il materiale per sbloccarlo nel profilo del proprio harness. Chi amministra il volume può accedere a quelle credenziali. Usare un volume dedicato per ogni istanza attiva.
 
-Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. La CLI della variante gestisce l’accesso all’account Google o GitHub. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
+Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. Ogni harness ha credenziali proprie per accedere al provider. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
+
+## Runner Pi con API key
+
+Costruisci una sola immagine con `docker build --target pi -t lm-runner:pi .`. Ogni istanza usa un file di ambiente privato, un nome progetto Compose, un volume e una porta propri. Esempio di configurazione per `.env.pi-personale` (permessi 0600):
+
+```dotenv
+COMPOSE_PROJECT_NAME=lm-pi-personale
+RUNNER_ID=pi-personale
+LRP_PORT=4111
+LMR_IMAGE=lm-runner:pi
+LRP_TOKEN=<token LRP dell'istanza>
+LRP_PI_API_KEY=<chiave API OpenAI>
+```
+
+```sh
+docker compose --env-file .env.pi-personale -f compose.yaml -f compose.pi.yaml up -d --pull never runner
+```
+
+Per OpenAI basta `LRP_PI_API_KEY`. `GET /v1/parameters` restituisce in `parameters.model.options` il catalogo che il Pi installato nell’immagine espone via RPC con `get_available_models` per quel provider. La lettura è locale e il runner la conserva per 60 secondi. La prima inferenza verifica l’accesso effettivo della chiave al modello.
+
+Per limitare la scelta, imposta ad esempio `LRP_PI_MODELS=gpt-5.4-mini`. Il filtro accetta ID separati da virgole. Se manca o è vuoto, il runner espone l’intero elenco. Se nessun ID corrisponde, l’endpoint restituisce HTTP 503 con `models_unavailable`. La validazione delle missioni usa lo stesso elenco. Ogni missione specifica un modello e può impostare `timeout_seconds` (1–3600, default 600).
+
+Per il gateway usa un secondo file con identità, credenziali e porta distinte. Imposta `LRP_PI_BASE_URL` alla base API (incluso il percorso richiesto, ad esempio `/v1`), `LRP_PI_API` a `openai-completions` o `openai-responses` e `LRP_PI_GATEWAY_MODELS` agli ID del provider personalizzato di Pi, separati da virgole. Il gateway riceve la chiave con autenticazione Bearer. Per migrare una configurazione gateway precedente, sposta gli ID in `LRP_PI_GATEWAY_MODELS`. Usa `LRP_PI_MODELS` solo per filtrare quel catalogo.
+
+Ogni esecuzione apre una sessione RPC temporanea con file e strumenti MCP limitati al workspace della missione. Gli script in `package/` e `scripts/` passano dallo stesso `run_script` di Copilot, con le variabili della missione e i permessi Linux del runner. La chiave del modello entra nel processo Pi. Le skill LRP sono lette dal pacchetto anche senza frontmatter. I file in `output/` e `result.json` seguono le regole LRP comuni.
+
+Pi esporta i token disponibili per run, inclusi i contatori osservati prima di un’interruzione. Per OpenAI un importo positivo calcolato dal catalogo di Pi è marcato come stima; per il gateway si esportano i token. La capacità `accountLimits` è disattivata. Il test con la CLI reale usa un provider simulato su loopback: dopo la build, eseguire `LRP_TEST_PI_BIN=/percorso/assoluto/pi node --test test/pi.test.mjs`.
 
 ## Runner Copilot e login da browser
 

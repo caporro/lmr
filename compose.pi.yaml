@@ -1,0 +1,9 @@
+services:
+  runner:
+    image: ${LMR_IMAGE:-ghcr.io/caporro/lmr:pi}
+    environment:
+      LRP_PI_API_KEY: ${LRP_PI_API_KEY:?set LRP_PI_API_KEY}
+      LRP_PI_MODELS: ${LRP_PI_MODELS:-}
+      LRP_PI_GATEWAY_MODELS: ${LRP_PI_GATEWAY_MODELS:-}
+      LRP_PI_BASE_URL: ${LRP_PI_BASE_URL:-}
+      LRP_PI_API: ${LRP_PI_API:-}
