@@ -9,7 +9,7 @@ import {
   LRP_VERSION,
   Problem,
   digest,
-  envName,
+  defaultPolicy,
   envValue,
   id,
   schedule,
@@ -38,8 +38,9 @@ export function server(options: {
   telegramSender?: TelegramSender;
 }) {
   const { harness, max } = options;
+  const policy = harness.policy ?? defaultPolicy;
   const app = http(options.token, options.http);
-  const db = new Store(options.dataDir, options.runnerId, options.environment);
+  const db = new Store(options.dataDir, options.runnerId, options.environment, policy);
   const active = new Map<
     string,
     { abort: AbortController; done: Promise<void> }
@@ -128,14 +129,14 @@ export function server(options: {
   app.get("/v1/environment", async () => ({ items: db.environment.list() }));
   db.telegram.routes(app);
   app.put<{ Params: { name: string } }>("/v1/environment/:name", async (req, reply) => {
-    const name = envName.parse(req.params.name);
+    const name = policy.envName.parse(req.params.name);
     const body = z.strictObject({ value: envValue }).safeParse(req.body);
     if (!body.success) throw new Problem(422, "invalid_input", "Expected a string value");
     db.environment.set(name, body.data.value);
     return reply.code(204).send();
   });
   app.delete<{ Params: { name: string } }>("/v1/environment/:name", async (req, reply) => {
-    db.environment.delete(envName.parse(req.params.name));
+    db.environment.delete(policy.envName.parse(req.params.name));
     return reply.code(204).send();
   });
   app.get("/v1/parameters", async (req) => ({
@@ -163,7 +164,7 @@ export function server(options: {
         if (!Buffer.isBuffer(req.body))
           throw new Problem(415, "expected_zip", "Expected application/zip");
         const bytes = req.body,
-          { manifest: m } = await unpack(bytes),
+          { manifest: m } = await unpack(bytes, policy),
           initial = method === "POST";
         if (!initial && (req.params as { id: string }).id !== m.mission_id)
           throw new Problem(409, "id_mismatch", "URL and manifest disagree");

@@ -5,3 +5,6 @@ dist
 .env.*
 data
 test
+secrets
+evidence
+upstream.tar

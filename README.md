@@ -2,11 +2,19 @@
 
 Runner autonomo per il protocollo LRP v1. Un client pubblica un pacchetto ZIP con missione, agente, skill e allegati. Il runner conserva la versione ricevuta, esegue le scadenze sul proprio calendario e conserva i risultati fino alla conferma di ritiro. Per avviare o ritirare una missione basta un client HTTP con il token dell’istanza.
 
+## Variante Codex
+
+Il target Docker `codex` aggiunge un harness Codex CLI con login ChatGPT allo stesso core LRP.
+Supporta catalogo modelli ed effort, missioni non interattive, calendario, workspace persistenti,
+ambiente della missione, tool Telegram del core, consumi e quote dell'account.
+Per build, login, servizio persistente, isolamento e test vedere [Runner Codex](docs/codex.md).
+La configurazione di esempio è in `compose.codex.yaml`.
+
 ## Un container per runner
 
-Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale e fornendole gli strumenti per il workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. Il target `copilot` include GitHub Copilot CLI 1.0.114 e Microsoft Copilot SDK 2.0.1. Il target `pi` include Pi CLI 1.6.0 e usa le API a consumo.
+Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale e fornendole gli strumenti per il workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. Il target `copilot` include GitHub Copilot CLI 1.0.114 e Microsoft Copilot SDK 2.0.1. Il target `pi` include Pi CLI 1.6.0 e usa le API a consumo. Il target `codex` include Codex CLI 0.171.0 e usa il login ChatGPT.
 
-Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservano SQLite in `/data/runner/`, i progetti persistenti in `/data/missions/` e il profilo di Antigravity in `/data/antigravity/`. Copilot usa `/data/copilot/`. Antigravity e Copilot conservano il portachiavi Linux e il materiale per sbloccarlo nel profilo del proprio harness. Chi amministra il volume può accedere a quelle credenziali. Usare un volume dedicato per ogni istanza attiva.
+Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservano SQLite in `/data/runner/`, i progetti persistenti in `/data/missions/` e il profilo di Antigravity in `/data/antigravity/`. Copilot usa `/data/copilot/` e Codex usa `/data/codex/`. Antigravity e Copilot conservano il portachiavi Linux e il materiale per sbloccarlo nel profilo del proprio harness. Chi amministra il volume può accedere a quelle credenziali. Usare un volume dedicato per ogni istanza attiva.
 
 Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. Ogni harness ha credenziali proprie per accedere al provider. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
 
@@ -69,11 +77,11 @@ Per ogni run l’adattatore avvia un runtime SDK su stdio e passa le istruzioni 
 
 ## Pubblicazione delle immagini su GHCR
 
-GitHub Actions esegue i test a ogni push su `main`. Su runner ARM64 nativi costruisce e pubblica per `linux/arm64` i target interessati dalle modifiche dall’ultima esecuzione riuscita. Una modifica a un adapter riguarda la sua immagine, `workspace-tools.ts` riguarda Pi e Copilot, il runtime LRP comune riguarda tutti e tre. Una modifica a uno stage del Dockerfile riguarda i target che lo usano. I push dedicati a documentazione, test, esempi o file Compose eseguono soltanto i test.
+GitHub Actions esegue i test a ogni push su `main`. Su runner ARM64 nativi costruisce e pubblica per `linux/arm64` i target interessati dalle modifiche dall’ultima esecuzione riuscita. Una modifica a un adapter riguarda la sua immagine, `workspace-tools.ts` riguarda Pi e Copilot, il runtime LRP comune riguarda tutte le immagini. Una modifica a uno stage del Dockerfile riguarda i target che lo usano. I push dedicati a documentazione, test, esempi o file Compose eseguono soltanto i test.
 
 Il riepilogo del workflow elenca le immagini selezionate. Per ricostruirle tutte, avvia manualmente **Publish runner images** su `main`. Ogni immagine pubblicata riceve il tag dell’harness e quello con lo SHA del commit. Per fissare una versione usa, ad esempio, `ghcr.io/caporro/lmr:antigravity-<SHA del commit di pubblicazione>` oppure il digest riportato nel riepilogo. Le altre immagini conservano il proprio tag precedente.
 
-Sulla VM copia il solo `compose.yaml` e accedi una volta a GHCR come utente che esegue Docker. Al prompt della password incolla un personal access token GitHub **classic** con `read:packages`, associato a un account con accesso in lettura al pacchetto privato. Il login a GHCR serve per scaricare l’immagine ed è condiviso fra i tre runner. Ogni runner conserva il proprio token LRP e il proprio login Google. [Autenticazione GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+Sulla VM copia il solo `compose.yaml` e accedi una volta a GHCR come utente che esegue Docker. Al prompt della password incolla un personal access token GitHub **classic** con `read:packages`, associato a un account con accesso in lettura al pacchetto privato. Il login a GHCR consente di scaricare le immagini dei runner. Ogni istanza conserva il proprio token LRP e le credenziali del proprio harness. [Autenticazione GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
 
 ```sh
 docker login ghcr.io -u NOME_UTENTE_GITHUB

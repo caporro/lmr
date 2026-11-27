@@ -103,9 +103,10 @@ export class EnvironmentStore {
       key?: string;
       container?: Record<string, string>;
     },
+    validateName = envName,
   ) {
     for (const [name, value] of Object.entries(config.container ?? {})) {
-      if (!envName.safeParse(name).success)
+      if (!validateName.safeParse(name).success)
         throw new Error("Reserved or invalid container variable: " + name);
       this.base.set(name, value);
     }

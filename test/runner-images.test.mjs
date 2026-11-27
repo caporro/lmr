@@ -7,25 +7,28 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { affectedImages } from "../.github/scripts/runner-images.mjs";
 
-const all = ["antigravity", "pi", "copilot"];
+const all = ["antigravity", "pi", "copilot", "codex"];
 
 test("publishing selects affected adapters and shared inputs", () => {
   assert.deepEqual(affectedImages(["src/main-pi.ts", "src/adapters/pi-tools.ts"]), ["pi"]);
   assert.deepEqual(affectedImages(["src/main.ts", "docker/antigravity-releases.json"]), ["antigravity"]);
   assert.deepEqual(affectedImages(["src/adapters/workspace-tools.ts"]), ["pi", "copilot"]);
   assert.deepEqual(affectedImages(["docker/start-keyring.sh"]), ["antigravity", "copilot"]);
+  for (const path of ["src/main-codex.ts", "src/adapters/codex-rpc.ts", "docker/start-codex.sh", "docker/healthcheck-codex.mjs"])
+    assert.deepEqual(affectedImages([path]), ["codex"], path);
   for (const path of ["src/server.ts", "src/adapters/message-tool.ts", "package-lock.json", ".dockerignore",
     ".github/workflows/publish-antigravity.yml", "src/new-runtime.ts"]) {
     assert.deepEqual(affectedImages([path]), all, path);
   }
   assert.deepEqual(affectedImages(["README.md", "docs/config.md", "test/pi.test.mjs",
-    "examples/make-mission.mjs", "compose.yaml", "compose.pi.yaml"]), []);
+    "examples/make-mission.mjs", "compose.yaml", "compose.pi.yaml", "Dockerfile.test", "Dockerfile.test.dockerignore", ".github/workflows/test-codex.yml"]), []);
 });
 
 test("Dockerfile changes follow FROM and COPY dependencies of each target", () => {
   const before = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
   assert.deepEqual(affectedImages(["Dockerfile"], before, before), []);
   for (const [line, expected] of [
+    ["ARG CODEX_VERSION", ["codex"]],
     ["ENV LRP_PI_VERSION", ["pi"]], ["ENV COPILOT_VERSION", ["copilot"]],
     ["RUN node /tmp/lrp-install", ["antigravity"]],
     ["ENV XDG_RUNTIME_DIR", ["antigravity", "copilot"]], ["RUN npm run build", all],

@@ -4,13 +4,13 @@ import {
   ZIP_LIMIT,
   Problem,
   digest,
-  manifestSchema,
+  defaultPolicy,
   nextDue,
   safePath,
   type Bundle,
 } from "./contract.js";
 
-export async function unpack(bytes: Buffer): Promise<Bundle> {
+export async function unpack(bytes: Buffer, policy = defaultPolicy): Promise<Bundle> {
   if (bytes.length > ZIP_LIMIT)
     throw new Problem(413, "package_too_large", "ZIP exceeds size limit");
   try {
@@ -61,7 +61,7 @@ export async function unpack(bytes: Buffer): Promise<Bundle> {
       // JSON.parse diagnostics may quote a fragment containing an inline secret.
       throw new Error("Missing or malformed manifest.json");
     }
-    const manifest = manifestSchema.parse(input);
+    const manifest = policy.manifestSchema.parse(input);
     files.delete("manifest.json");
     if (manifest.files.length !== files.size)
       throw new Error("Incomplete file inventory");
@@ -94,6 +94,8 @@ export async function unpack(bytes: Buffer): Promise<Bundle> {
     ]) {
       if (!files.has(name)) throw new Error("Missing referenced file: " + name);
     }
+    if (policy.maxAgentBytes !== undefined && files.get(manifest.agent)!.length > policy.maxAgentBytes)
+      throw new Error(`Agent instructions exceed the harness limit of ${policy.maxAgentBytes} bytes`);
     for (const name of manifest.skills) {
       if (!name.endsWith("/SKILL.md"))
         throw new Error("Invalid skill entrypoint");

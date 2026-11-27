@@ -13,18 +13,9 @@ import {
 } from "./contract.js";
 import { EnvironmentStore, runEnvironment } from "./environment.js";
 
-const channelFields = z.strictObject({
-  name: displayName.optional(),
-  enabled: z.boolean().optional(),
-  token: telegramToken,
-});
 const destinationFields = z.strictObject({
   name: displayName.optional(),
   enabled: z.boolean().optional(),
-});
-const createChannel = channelFields.extend({
-  id: channelId,
-  type: z.literal("telegram"),
 });
 const createDestination = destinationFields.extend({
   id: channelId,
@@ -32,7 +23,6 @@ const createDestination = destinationFields.extend({
   chat_id: chatId,
 });
 const nonempty = (v: object) => Object.keys(v).length > 0;
-const patchChannel = channelFields.partial().refine(nonempty);
 const patchDestination = destinationFields.refine(nonempty);
 
 type Target = { chat: string; token: string };
@@ -79,6 +69,7 @@ export class TelegramCatalog {
   constructor(
     private db: DatabaseSync,
     private environment: EnvironmentStore,
+    private tokenSchema = telegramToken,
   ) {
     db.exec(`CREATE TABLE IF NOT EXISTS telegram_channels(
       id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL, token_ref TEXT, token_value BLOB,
@@ -177,6 +168,16 @@ export class TelegramCatalog {
     };
   }
   routes(app: FastifyInstance) {
+    const channelFields = z.strictObject({
+      name: displayName.optional(),
+      enabled: z.boolean().optional(),
+      token: this.tokenSchema,
+    });
+    const createChannel = channelFields.extend({
+      id: channelId,
+      type: z.literal("telegram"),
+    });
+    const patchChannel = channelFields.partial().refine(nonempty);
     const page = z.object({
       limit: z.coerce.number().int().min(1).max(100).default(25),
       offset: z.coerce.number().int().min(0).default(0),

@@ -1,0 +1,3 @@
+*.sh text eol=lf
+test/fixture-*.mjs text eol=lf
+Dockerfile* text eol=lf

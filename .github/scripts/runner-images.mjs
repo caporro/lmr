@@ -2,12 +2,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
-const targets = ["antigravity", "pi", "copilot"];
-const cli = { antigravity: "agy", pi: "pi", copilot: "copilot" };
+const targets = ["antigravity", "pi", "copilot", "codex"];
+const cli = { antigravity: "agy", pi: "pi", copilot: "copilot", codex: "codex" };
 
 function owners(path) {
   if (/^(test|docs|examples)\//.test(path) || /^[^/]+\.md$/i.test(path) ||
       /^compose(?:\.[\w-]+)?\.ya?ml$/.test(path) || path === ".gitignore") return [];
+  if (["docker/start-codex.sh", "docker/healthcheck-codex.mjs"].includes(path)) return ["codex"];
+  if (["Dockerfile.test", "Dockerfile.test.dockerignore", ".github/workflows/test-codex.yml"].includes(path)) return [];
   if (path === "src/adapters/workspace-tools.ts") return ["pi", "copilot"];
   if (path === "docker/start-keyring.sh") return ["antigravity", "copilot"];
   if (["src/main.ts", "docker/antigravity-releases.json", "docker/import-antigravity-home.sh",

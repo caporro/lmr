@@ -8,6 +8,7 @@ import {
   LRP_VERSION,
   Problem,
   digest,
+  defaultPolicy,
   envReference,
   nextDue,
   type Manifest,
@@ -45,6 +46,7 @@ export class Store {
     dir: string,
     readonly runnerId: string,
     config: { key?: string; container?: Record<string, string> } = {},
+    policy = defaultPolicy,
   ) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.owner = new DatabaseSync(join(dir, "owner.sqlite"));
@@ -85,8 +87,8 @@ export class Store {
         throw new Error("Persisted runner_id differs from RUNNER_ID");
       if (!owner)
         this.db.prepare("INSERT INTO identity VALUES(?)").run(runnerId);
-      this.environment = new EnvironmentStore(this.db, runnerId, config);
-      this.telegram = new TelegramCatalog(this.db, this.environment);
+      this.environment = new EnvironmentStore(this.db, runnerId, config, policy.envName);
+      this.telegram = new TelegramCatalog(this.db, this.environment, policy.telegramToken);
       this.tx(() => {
         this.db
           .prepare(
