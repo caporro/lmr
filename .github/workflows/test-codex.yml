@@ -1,0 +1,26 @@
+name: Test Codex adapter
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  codex:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.1'
+          cache: npm
+      - name: Test original core and Codex adapter without provider credentials
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Build and smoke-test the Codex image
+        run: |
+          docker build --target codex -t lm-runner:codex-ci .
+          docker run --rm lm-runner:codex-ci codex --version

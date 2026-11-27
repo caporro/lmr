@@ -19,32 +19,16 @@ const reservedPrefixes = [
   "LRP_", "AGY_", "RUNNER_", "LD_", "DYLD_", "NODE_", "NPM_", "BASH_", "ZSH_",
   "PYTHON", "PERL", "RUBY", "BUNDLE_", "GIT_", "DBUS_", "XDG_", "TLS_", "SSL_", "LC_",
 ];
-export const envName = z.string().regex(namePattern).refine(name => {
-  const upper = name.toUpperCase();
-  return !Object.hasOwn(Object.prototype, name) && !reservedNames.has(upper)
-    && !reservedPrefixes.some(prefix => upper.startsWith(prefix));
-}, "Reserved variable name");
 export const envValue = z.string().max(16384).refine(v => !v.includes("\0"), "NUL is not allowed");
 export function envReference(value: string) {
   return /^\$([A-Za-z_][A-Za-z0-9_]*)$/.exec(value)?.[1];
 }
-const bindingValue = envValue.refine(v => {
-  const name = envReference(v);
-  return !name || envName.safeParse(name).success;
-}, "Invalid or reserved variable reference");
-const bindings = z.record(envName, bindingValue).refine(v => Object.keys(v).length <= 64);
 export const channelId = id.refine(v => !Object.hasOwn(Object.prototype, v));
-export const telegramToken = bindingValue.refine(v => v.length > 0, "Empty bot token");
 export const chatId = z.union([
   z.string().regex(/^-?[1-9][0-9]{0,19}$/),
   z.number().int().safe().refine(v => v !== 0).transform(String),
 ]);
 export const displayName = z.string().trim().min(1).max(200);
-const telegramChannel = z.strictObject({
-  type: z.literal("telegram"),
-  token: telegramToken,
-  destinations: z.record(channelId, z.strictObject({ chat_id: chatId, name: displayName.optional() })),
-});
 const cronSchedule = z.strictObject({
   cron: z.string().min(1).max(128),
   timezone: z.string().min(1).max(128),
@@ -111,37 +95,63 @@ export function safePath(path: string) {
   );
 }
 const path = z.string().refine(safePath, "Expected a relative package path");
-export const manifestSchema = z.strictObject({
-  format_version: z.literal(LRP_VERSION),
-  mission_id: id,
-  version: z.number().int().positive(),
-  title: z.string().min(1).max(500),
-  enabled: z.boolean(),
-  schedule: schedule.nullable().optional().default(null),
-  workspace: z.enum(workspaceModes).default("temporary"),
-  parameters: params,
-  env: bindings.optional(),
-  channels: z.record(channelId, telegramChannel).optional(),
-  allowed_destinations: z.array(channelId).optional(),
-  mission: path,
-  agent: path,
-  skills: z.array(path),
-  assets: z.array(path),
-  files: z
-    .array(
-      z.strictObject({
-        path,
-        size_bytes: z.number().int().min(0).max(CONTENT_LIMIT),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-      }),
-    )
-    .max(512),
-}).superRefine((m, ctx) => {
-  const local = Object.values(m.channels ?? {}).flatMap(c => Object.keys(c.destinations));
-  const ids = local.concat(m.allowed_destinations ?? []);
-  if (new Set(ids).size !== ids.length)
-    ctx.addIssue({ code: "custom", message: "Destination IDs must be unique in each mission" });
-});
+export function runnerPolicy({ reservedEnvPrefixes = [], maxAgentBytes }: {
+  reservedEnvPrefixes?: string[];
+  maxAgentBytes?: number;
+} = {}) {
+  const prefixes = reservedPrefixes.concat(reservedEnvPrefixes);
+  const envName = z.string().regex(namePattern).refine(name => {
+    const upper = name.toUpperCase();
+    return !Object.hasOwn(Object.prototype, name) && !reservedNames.has(upper)
+      && !prefixes.some(prefix => upper.startsWith(prefix));
+  }, "Reserved variable name");
+  const bindingValue = envValue.refine(v => {
+    const name = envReference(v);
+    return !name || envName.safeParse(name).success;
+  }, "Invalid or reserved variable reference");
+  const bindings = z.record(envName, bindingValue).refine(v => Object.keys(v).length <= 64);
+  const telegramToken = bindingValue.refine(v => v.length > 0, "Empty bot token");
+  const telegramChannel = z.strictObject({
+    type: z.literal("telegram"),
+    token: telegramToken,
+    destinations: z.record(channelId, z.strictObject({ chat_id: chatId, name: displayName.optional() })),
+  });
+  const manifestSchema = z.strictObject({
+    format_version: z.literal(LRP_VERSION),
+    mission_id: id,
+    version: z.number().int().positive(),
+    title: z.string().min(1).max(500),
+    enabled: z.boolean(),
+    schedule: schedule.nullable().optional().default(null),
+    workspace: z.enum(workspaceModes).default("temporary"),
+    parameters: params,
+    env: bindings.optional(),
+    channels: z.record(channelId, telegramChannel).optional(),
+    allowed_destinations: z.array(channelId).optional(),
+    mission: path,
+    agent: path,
+    skills: z.array(path),
+    assets: z.array(path),
+    files: z
+      .array(
+        z.strictObject({
+          path,
+          size_bytes: z.number().int().min(0).max(CONTENT_LIMIT),
+          sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        }),
+      )
+      .max(512),
+  }).superRefine((m, ctx) => {
+    const local = Object.values(m.channels ?? {}).flatMap(c => Object.keys(c.destinations));
+    const ids = local.concat(m.allowed_destinations ?? []);
+    if (new Set(ids).size !== ids.length)
+      ctx.addIssue({ code: "custom", message: "Destination IDs must be unique in each mission" });
+  });
+  return { envName, telegramToken, manifestSchema, maxAgentBytes };
+}
+export const defaultPolicy = runnerPolicy();
+export const { envName, telegramToken, manifestSchema } = defaultPolicy;
+export type RunnerPolicy = typeof defaultPolicy;
 export type Manifest = z.infer<typeof manifestSchema>;
 export const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -165,6 +175,7 @@ export type Outcome = {
   attachments: { name: string; mime_type: string; bytes: Buffer }[];
 };
 export interface Harness {
+  readonly policy?: RunnerPolicy;
   health(): Promise<HarnessStatus>;
   describe(): Omit<Inspection, "parameters">;
   inspect(context?: Record<string, string>): Promise<Inspection>;

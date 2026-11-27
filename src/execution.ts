@@ -114,7 +114,7 @@ export async function execute(
   makeTool?: (manifest: Manifest) => SendTool | undefined,
 ): Promise<Outcome> {
   signal.throwIfAborted();
-  const bundle = await unpack(zip);
+  const bundle = await unpack(zip, harness.policy);
   const env = runEnvironment(bundle.manifest.env, references);
   const messages = makeTool?.(bundle.manifest);
   // Only the runner-side sender may access channel bindings and physical recipients.
