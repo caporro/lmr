@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { EnvironmentStore, publicManifest, secretBindings } from "./environment.js";
@@ -37,6 +37,28 @@ type Run = {
   result: string | null;
   ack: number;
 };
+type RunPackage = Pick<Mission, "id" | "manifest" | "zip" | "version">;
+export type Launch = {
+  run_id: string;
+  zip: Buffer;
+  references: Record<string, string>;
+  eventJson?: string;
+};
+
+// JSON objects compare by their fields; array order and an absent payload are significant.
+function encodeEvent(eventId: string, payload: unknown) {
+  try {
+    return JSON.stringify({ event_id: eventId, payload }, (_key, value) => {
+      if (typeof value === "number" && !Number.isFinite(value))
+        throw new Problem(422, "invalid_input", "Event numbers must be finite");
+      if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+    });
+  } catch (err) {
+    if (err instanceof RangeError) throw new Problem(422, "invalid_input", "Event exceeds JSON nesting limit");
+    throw err;
+  }
+}
 export class Store {
   readonly environment: EnvironmentStore;
   readonly telegram: TelegramCatalog;
@@ -74,6 +96,14 @@ export class Store {
           bytes BLOB NOT NULL, PRIMARY KEY(run,id));
         CREATE TABLE IF NOT EXISTS skips(mission TEXT NOT NULL, due INTEGER NOT NULL, until_time INTEGER NOT NULL,
           reason TEXT NOT NULL, PRIMARY KEY(mission,due));
+        CREATE TABLE IF NOT EXISTS trigger_tokens(mission TEXT PRIMARY KEY REFERENCES missions(id), hash TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS trigger_packages(id TEXT NOT NULL, version INTEGER NOT NULL,
+          zip BLOB NOT NULL, manifest TEXT NOT NULL, PRIMARY KEY(id,version));
+        CREATE TABLE IF NOT EXISTS trigger_events(seq INTEGER PRIMARY KEY, mission TEXT NOT NULL, event_id TEXT NOT NULL,
+          run TEXT NOT NULL UNIQUE REFERENCES runs(id), accepted TEXT NOT NULL, hash TEXT NOT NULL, body TEXT,
+          UNIQUE(mission,event_id));
+        CREATE INDEX IF NOT EXISTS pending_events ON trigger_events(seq) WHERE body IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS queued_versions ON runs(mission,version) WHERE state='queued';
       `);
       if (
         !this.db
@@ -306,11 +336,14 @@ export class Store {
   }
   remove(id: string) {
     this.present(id);
-    this.db
-      .prepare(
-        "UPDATE missions SET deleted=1,enabled=0,due=NULL,zip=x'' WHERE id=?",
-      )
-      .run(id);
+    this.tx(() => {
+      this.db.prepare("UPDATE missions SET deleted=1,enabled=0,due=NULL,zip=x'' WHERE id=?").run(id);
+      this.revokeTrigger(id);
+      for (const row of this.db.prepare("SELECT id FROM runs WHERE mission=? AND state='queued'").all(id))
+        this.finishInner(String(row.id), { status: "interrupted", error: "Mission removed before execution", attachments: [] });
+      this.db.prepare("UPDATE trigger_events SET body=NULL WHERE mission=? AND body IS NOT NULL").run(id);
+      this.db.prepare("DELETE FROM trigger_packages WHERE id=?").run(id);
+    });
   }
   private due(now: number) {
     return this.db
@@ -343,10 +376,18 @@ export class Store {
     const m = this.present(id);
     const active = this.activeRun(id);
     if (active)
-      return { run_id: String(active.id), disposition: "already_running" };
+      return { run_id: String(active.id), disposition: "already_running", zip: undefined };
     if (!m.enabled) throw new Problem(409, "suspended", "Mission is suspended");
     if (this.activeCount() >= max)
       throw new Problem(409, "capacity", "Runner at capacity");
+    const inputs = this.inputs(m);
+    const run_id = randomUUID();
+    this.db
+      .prepare("INSERT INTO runs(id,mission,version,started,state) VALUES(?,?,?,?,'running')")
+      .run(run_id, id, m.version, new Date().toISOString());
+    return { run_id, disposition: "started", ...inputs };
+  }
+  private inputs(m: RunPackage) {
     const metadata = JSON.parse(m.manifest) as ReturnType<typeof publicManifest>;
     const bindings = secretBindings(metadata);
     const references: Record<string, string> = Object.create(null);
@@ -358,13 +399,72 @@ export class Store {
     const zip = bindings.includes(null)
       ? this.environment.open(m.zip, "zip:" + m.id + ":" + m.version)
       : Buffer.from(m.zip);
-    const run_id = randomUUID();
-    this.db
-      .prepare(
-        "INSERT INTO runs(id,mission,version,started,state) VALUES(?,?,?,?,'running')",
-      )
-      .run(run_id, id, m.version, new Date().toISOString());
-    return { run_id, disposition: "started", zip, references };
+    return { zip, references };
+  }
+  issueTrigger(id: string) {
+    this.present(id);
+    const token = randomBytes(32).toString("base64url");
+    this.db.prepare("INSERT OR REPLACE INTO trigger_tokens(mission,hash) VALUES(?,?)")
+      .run(id, digest(Buffer.from("Bearer " + token)));
+    return token;
+  }
+  revokeTrigger(id: string) {
+    this.db.prepare("DELETE FROM trigger_tokens WHERE mission=?").run(id);
+  }
+  acceptsTrigger(id: string, authorization: string) {
+    const row = this.db.prepare("SELECT hash FROM trigger_tokens WHERE mission=?").get(id);
+    return !!row && timingSafeEqual(Buffer.from(String(row.hash), "hex"), Buffer.from(digest(Buffer.from(authorization)), "hex"));
+  }
+  enqueue(id: string, eventId: string, payload: unknown) {
+    const body = encodeEvent(eventId, payload);
+    const hash = digest(Buffer.from(body));
+    return this.tx(() => {
+      const previous = this.db.prepare("SELECT run,hash FROM trigger_events WHERE mission=? AND event_id=?").get(id, eventId);
+      if (previous) {
+        if (previous.hash !== hash) throw new Problem(409, "event_conflict", "Event already accepted with different payload");
+        return String(previous.run);
+      }
+      const m = this.db.prepare("SELECT version,enabled FROM missions WHERE id=? AND deleted=0").get(id);
+      if (!m) throw new Problem(404, "not_found", "Mission not installed");
+      if (!m.enabled) throw new Problem(409, "suspended", "Mission is suspended");
+      const run = randomUUID();
+      this.db.prepare(`INSERT OR IGNORE INTO trigger_packages(id,version,zip,manifest)
+        SELECT id,version,zip,manifest FROM missions WHERE id=?
+        AND NOT EXISTS (SELECT 1 FROM trigger_packages p WHERE p.id=missions.id AND p.version=missions.version)`).run(id);
+      this.db.prepare("INSERT INTO runs(id,mission,version,started,state) VALUES(?,?,?,'','queued')").run(run, id, m.version);
+      this.db.prepare("INSERT INTO trigger_events(mission,event_id,run,accepted,hash,body) VALUES(?,?,?,?,?,?)")
+        .run(id, eventId, run, new Date().toISOString(), hash, body);
+      return run;
+    });
+  }
+  takeQueued(max: number): Launch[] {
+    return this.tx(() => {
+      const launches: Launch[] = [];
+      const next = this.db.prepare(`SELECT r.id AS run_id,p.id,p.version,p.zip,p.manifest,e.body
+        FROM runs r JOIN missions m ON m.id=r.mission JOIN trigger_events e ON e.run=r.id
+        JOIN trigger_packages p ON p.id=r.mission AND p.version=r.version
+        WHERE e.body IS NOT NULL AND r.state='queued' AND m.enabled=1 AND m.deleted=0
+        AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.mission=r.mission AND a.state='running')
+        ORDER BY e.seq LIMIT 1`);
+      const slots = max - this.activeCount();
+      while (launches.length < slots) {
+        const row = next.get() as (RunPackage & { run_id: string; body: string }) | undefined;
+        if (!row) break;
+        try {
+          const inputs = this.inputs(row);
+          this.db.prepare("UPDATE runs SET state='running',started=? WHERE id=?").run(new Date().toISOString(), row.run_id);
+          launches.push({ ...inputs, run_id: row.run_id, eventJson: row.body });
+        } catch (err) {
+          if (!(err instanceof Problem)) throw err;
+          this.finishInner(row.run_id, { status: "failed", error: err.message, attachments: [] });
+        }
+        this.db.prepare("UPDATE trigger_events SET body=NULL WHERE run=?").run(row.run_id);
+        this.db.prepare(`DELETE FROM trigger_packages WHERE id=? AND version=?
+          AND NOT EXISTS (SELECT 1 FROM runs WHERE mission=? AND version=? AND state='queued')`)
+          .run(row.id, row.version, row.id, row.version);
+      }
+      return launches;
+    });
   }
   lookupRequest(id: string, mission: string) {
     const row = this.db
@@ -433,7 +533,7 @@ export class Store {
   }
   private finishInner(id: string, out: Outcome) {
     const run = this.db
-      .prepare("SELECT * FROM runs WHERE id=? AND state='running'")
+      .prepare("SELECT * FROM runs WHERE id=? AND state IN ('running','queued')")
       .get(id) as Run | undefined;
     if (!run) return;
     const { attachments: payload, ...fields } = out;
@@ -457,7 +557,8 @@ export class Store {
       run_id: id,
       mission_id: run.mission,
       mission_version: run.version,
-      started_at: run.started,
+      started_at: run.started || null,
+      ...this.triggerMetadata(id),
       finished_at: new Date().toISOString(),
       ...fields,
       attachments,
@@ -469,6 +570,10 @@ export class Store {
   finish(id: string, out: Outcome) {
     this.tx(() => this.finishInner(id, out));
   }
+  private triggerMetadata(run: string) {
+    const event = this.db.prepare("SELECT event_id,accepted AS accepted_at FROM trigger_events WHERE run=?").get(run);
+    return event ? { origin: "api_trigger", ...event } : {};
+  }
   run(id: string) {
     const r = this.db.prepare("SELECT * FROM runs WHERE id=?").get(id) as
       Run | undefined;
@@ -479,17 +584,18 @@ export class Store {
           run_id: r.id,
           mission_id: r.mission,
           mission_version: r.version,
-          started_at: r.started,
+          started_at: r.started || null,
+          ...this.triggerMetadata(id),
           status: r.state,
         };
   }
   runs(outbox: boolean, limit: number, offset: number) {
-    const where = outbox ? "WHERE result IS NOT NULL AND ack=0" : "";
+    const where = outbox ? "WHERE r.result IS NOT NULL AND r.ack=0" : "";
     return this.db
       .prepare(
-        "SELECT id FROM runs " +
+        "SELECT r.id FROM runs r LEFT JOIN trigger_events e ON e.run=r.id " +
           where +
-          " ORDER BY started,id LIMIT ? OFFSET ?",
+          " ORDER BY COALESCE(e.accepted,r.started),r.id LIMIT ? OFFSET ?",
       )
       .all(limit, offset)
       .map((r) => this.run(String(r.id)));
@@ -507,8 +613,8 @@ export class Store {
   ack(run: string) {
     this.tx(() => {
       const r = this.run(run);
-      if (r.status === "running")
-        throw new Problem(409, "running", "Run is still active");
+      if (r.status === "running" || r.status === "queued")
+        throw new Problem(409, r.status, "Run has not finished");
       this.db.prepare("UPDATE runs SET ack=1 WHERE id=?").run(run);
       this.db.prepare("DELETE FROM attachments WHERE run=?").run(run);
     });

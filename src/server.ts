@@ -3,10 +3,11 @@ import { z } from "zod";
 import { http, type HttpOptions } from "./http.js";
 import { execute } from "./execution.js";
 import { unpack } from "./bundle.js";
-import { Store } from "./store.js";
+import { Store, type Launch } from "./store.js";
 import { sendTelegram, type TelegramSender } from "./telegram.js";
 import {
   LRP_VERSION,
+  TRIGGER_BODY_LIMIT,
   Problem,
   digest,
   defaultPolicy,
@@ -39,14 +40,17 @@ export function server(options: {
 }) {
   const { harness, max } = options;
   const policy = harness.policy ?? defaultPolicy;
-  const app = http(options.token, options.http);
+  const app = http(options.token, options.http, (mission, auth) => db.acceptsTrigger(mission, auth));
   const db = new Store(options.dataDir, options.runnerId, options.environment, policy);
   const active = new Map<
     string,
     { abort: AbortController; done: Promise<void> }
   >();
   let closing = false;
-  function launch(run: { run_id: string; zip?: Buffer; references?: Record<string, string> }) {
+  function drainQueue() {
+    if (!closing) for (const run of db.takeQueued(max)) launch(run);
+  }
+  function launch(run: Launch | { run_id: string; zip?: undefined }) {
     if (!run.zip) return;
     const abort = new AbortController();
     const done = (async () => {
@@ -54,11 +58,12 @@ export function server(options: {
       try {
         out = await execute(
           harness,
-          run.zip!,
+          run.zip,
           abort.signal,
           options.projectDir ?? join(options.dataDir, "missions"),
           run.references,
           m => db.telegram.tool(m, run.references ?? {}, options.telegramSender ?? sendTelegram, abort.signal),
+          run.eventJson,
         );
       } catch (error) {
         out = {
@@ -72,6 +77,7 @@ export function server(options: {
       }
       abort.abort();
       db.finish(run.run_id, out);
+      drainQueue();
     })().finally(() => active.delete(run.run_id));
     // Persistence errors are fatal: startup recovery records the interrupted run.
     done.catch((err) => {
@@ -86,6 +92,7 @@ export function server(options: {
     if (!closing) for (const run of db.tick(Date.now(), max)) launch(run);
   }, options.tickMs ?? 1000);
   timer.unref();
+  app.addHook("onReady", async () => drainQueue());
   app.addHook("preClose", async () => {
     closing = true;
     clearInterval(timer);
@@ -174,6 +181,7 @@ export function server(options: {
         await harness.validate(m.parameters);
         const publication = db.publish(m, bytes, hash, initial, max);
         if (publication.launch) launch(publication.launch);
+        drainQueue();
         return reply
           .code(initial && publication.installed ? 201 : 200)
           .send(publication.receipt);
@@ -195,13 +203,39 @@ export function server(options: {
       })
       .refine((p) => Object.keys(p).length > 0)
       .parse(req.body);
-    return db.change(req.params.id, patch);
+    const updated = db.change(req.params.id, patch);
+    drainQueue();
+    return updated;
   });
   app.delete<{ Params: { id: string } }>(
     "/v1/missions/:id",
     async (req, reply) => {
       db.remove(req.params.id);
       return reply.code(204).send();
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/v1/missions/:id/trigger-token",
+    async (req, reply) => reply.header("Cache-Control", "no-store").send({ token: db.issueTrigger(req.params.id) }),
+  );
+  app.delete<{ Params: { id: string } }>(
+    "/v1/missions/:id/trigger-token",
+    async (req, reply) => {
+      db.revokeTrigger(req.params.id);
+      return reply.code(204).send();
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/v1/missions/:id/trigger",
+    { config: { triggerCredential: true }, bodyLimit: TRIGGER_BODY_LIMIT },
+    async (req, reply) => {
+      const { event_id, payload } = z.strictObject({ event_id: id, payload: z.unknown().optional() }).parse(req.body);
+      // Rotation or revocation may have happened while the HTTP body was arriving.
+      if (!db.acceptsTrigger(req.params.id, req.headers.authorization ?? ""))
+        throw new Problem(401, "unauthorized", "Valid trigger token required");
+      const run_id = db.enqueue(req.params.id, event_id, payload);
+      drainQueue();
+      return reply.code(202).send({ run_id, event_id });
     },
   );
   app.post<{ Params: { id: string } }>(

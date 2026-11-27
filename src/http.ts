@@ -7,12 +7,20 @@ const hash = (v: string) => createHash("sha256").update(v).digest();
 export type HttpOptions = FastifyServerOptions & {
   https?: { cert: Buffer; key: Buffer };
 };
-export function http(token: string, options: HttpOptions = {}) {
+declare module "fastify" {
+  interface FastifyContextConfig { triggerCredential?: boolean }
+}
+export function http(token: string, options: HttpOptions = {},
+  acceptsTrigger?: (mission: string, authorization: string) => boolean) {
   if (!token) throw new Error("A Bearer token is required");
   const app = Fastify({ bodyLimit: ZIP_LIMIT, ...options });
   const expected = hash("Bearer " + token);
   app.addHook("onRequest", async (req) => {
-    if (!timingSafeEqual(hash(req.headers.authorization ?? ""), expected))
+    const authorization = req.headers.authorization ?? "";
+    const allowed = req.routeOptions.config?.triggerCredential
+      ? acceptsTrigger?.((req.params as { id: string }).id, authorization)
+      : timingSafeEqual(hash(authorization), expected);
+    if (!allowed)
       throw new Problem(401, "unauthorized", "Valid Bearer token required");
   });
   app.addContentTypeParser(

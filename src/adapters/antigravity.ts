@@ -8,6 +8,7 @@ import { parseAccountLimits } from "./antigravity-limits.js";
 import { z } from "zod";
 import {
   Problem,
+  triggerInputHint,
   type Bundle,
   type Harness,
   type HarnessStatus,
@@ -260,7 +261,7 @@ export class Antigravity implements Harness {
       );
   }
   async run(
-    { manifest: m, files }: Bundle,
+    { manifest: m, files, triggered }: Bundle,
     workspace: string,
     signal: AbortSignal,
     env: Record<string, string>,
@@ -295,6 +296,7 @@ export class Antigravity implements Harness {
       );
       const prompt = [
         "Execute the installed mission using its assigned agent instructions.",
+        ...(triggered ? [triggerInputHint] : []),
         "Read package/" +
           m.mission +
           " for the task. Paths in the package are relative to package/.",
@@ -309,7 +311,7 @@ export class Antigravity implements Harness {
         m.workspace === "persistent"
           ? "This is the same project across runs. Keep reusable scripts and databases in project paths such as scripts/ and data/."
           : "This workspace is temporary and is discarded after this run.",
-        "package/ is refreshed from the published inputs. Use tmp/ for scratch files. tmp/ and output/ start empty each run.",
+        "package/ is refreshed from the published inputs. Use tmp/ for scratch files. tmp/ and output/ are reset each run.",
         "Return a final textual result. Put deliverable files in output/. Optionally write structured result data as result.json in the run root.",
       ].join("\n");
       const toolHint = tool ? "\nUse the invia_messaggio MCP tool for outbound Telegram messages. Supply destinazione and testo." : "";

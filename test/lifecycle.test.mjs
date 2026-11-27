@@ -124,6 +124,7 @@ test("immediate publish reserves one run, rolls back when busy, and reconciles r
     "cron",
     "at",
     "immediate",
+    "api_trigger",
   ]);
   assert.deepEqual(info.capabilities.workspaceModes, [
     "temporary",

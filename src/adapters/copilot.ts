@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import {
   Problem,
+  triggerInputHint,
   type Bundle,
   type Harness,
   type HarnessStatus,
@@ -216,7 +217,7 @@ export class Copilot implements Harness {
   }
 
   async run(
-    { manifest, files }: Bundle,
+    { manifest, files, triggered }: Bundle,
     workspace: string,
     signal: AbortSignal,
     env: Record<string, string>,
@@ -338,6 +339,7 @@ export class Copilot implements Harness {
             " and write deliverables under " +
             join(root, "output") +
             ".",
+          ...(triggered ? [triggerInputHint] : []),
           "Available skill entrypoints: " +
             JSON.stringify(manifest.skills) +
             ". Read relevant skills and their relative resources.",

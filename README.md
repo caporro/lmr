@@ -286,9 +286,30 @@ Al riavvio, il runner sospende le missioni già installate con un formato non su
 
 L’avvio manuale è disponibile per tutte le modalità su una missione abilitata. Per avviare immediatamente una nuova versione si usa la pubblicazione. Un `PATCH` può abilitare o sospendere la missione oppure impostare un calendario manuale, cron o a data.
 
-Il campo `workspace` ammette `temporary` (default) e `persistent`. Ogni run parte con `package/` ricostruita dallo ZIP, `tmp/` e `output/` vuote e senza il `result.json` del run precedente. L’adattatore aggiorna il suo file agente e comunica queste convenzioni nel prompt. In modalità persistente il resto del progetto, ad esempio `scripts/sync.py` e `data/jira.sqlite`, rimane disponibile per la stessa missione dopo riavvio o ripubblicazione. I progetti sono separati per identificativo sotto `/data/missions/<sha256 del mission_id>/`. La rimozione della missione lascia i file del progetto sul volume. Un run temporaneo usa una cartella separata che viene rimossa alla conclusione.
+Il campo `workspace` ammette `temporary` (default) e `persistent`. Ogni run parte con `package/` ricostruita dallo ZIP, `tmp/` e `output/` ripulite e senza il `result.json` del run precedente. L’adattatore aggiorna il suo file agente e comunica queste convenzioni nel prompt. In modalità persistente il resto del progetto, ad esempio `scripts/sync.py` e `data/jira.sqlite`, rimane disponibile per la stessa missione dopo riavvio o ripubblicazione. I progetti sono separati per identificativo sotto `/data/missions/<sha256 del mission_id>/`. La rimozione della missione lascia i file del progetto sul volume. Un run temporaneo usa una cartella separata che viene rimossa alla conclusione.
 
 `GET /v1/health` riporta ad esempio `{"status":"degraded","harness":{"type":"antigravity","status":"login_required"}}`. Lo stato dell’harness distingue `ready`, `login_required` (segnale esplicito della CLI), `unavailable` (problema operativo) e `unknown` (diagnosi inconclusiva). Il token LRP continua a proteggere l’endpoint. Il ritiro di risultati già pronti funziona anche durante un problema dell’harness.
+
+### Trigger API
+
+Il trigger si abilita su una missione già pubblicata ed è indipendente da `schedule`. Il runner annuncia `api_trigger` in `capabilities.startModes`. Con il token dell’istanza, `POST /v1/missions/{id}/trigger-token` genera una credenziale per quella sola missione e restituisce `{"token":"…"}`. Una nuova emissione sostituisce la credenziale precedente. `DELETE` sullo stesso percorso la revoca. La rotazione e la revoca conservano gli eventi già accettati.
+
+Il sistema esterno invia un oggetto JSON di massimo 1 MiB, con un `event_id` stabile per missione e un `payload` JSON facoltativo. Nell’esempio `base` è l’URL del runner e `TRIGGER_TOKEN` è la credenziale della missione.
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $TRIGGER_TOKEN" \
+  --json '{"event_id":"ticket-4821-aperto","payload":{"ticket_id":"HIS-4821"}}' \
+  "$base/v1/missions/triage/trigger"
+
+curl --fail-with-body -H "Authorization: Bearer $TRIGGER_TOKEN" \
+  --json '{"event_id":"sync-2026-11-27"}' "$base/v1/missions/triage/trigger"
+```
+
+Il runner salva evento, versione del pacchetto e run in una transazione SQLite, poi risponde HTTP 202 con `event_id` e `run_id`. Un retry con lo stesso evento restituisce lo stesso run anche dopo un riavvio o l’ACK. Cambiare i dati mantenendo lo stesso ID restituisce 409 `event_conflict`. L’ordine dei campi di un oggetto è irrilevante. Un payload omesso è distinto da `null`.
+
+Ogni evento ha un run proprio. Quando la missione o il runner sono occupati, il run resta `queued`. Il runner avvia il primo evento eseguibile in ordine di ricezione, rispettando la capacità globale e un solo run attivo per missione. Il pacchetto è quello in vigore all’accettazione. I riferimenti alle variabili vengono risolti all’avvio effettivo. L’harness trova l’evento in `tmp/event.json`, con lo stesso formato della richiesta. La cronologia e la Outbox riportano `origin: "api_trigger"`, `event_id` e `accepted_at`. Durante l’attesa `started_at` è `null`. Con il token dell’istanza si consulta `GET /v1/runs/{run_id}`. I risultati conclusi seguono il normale ciclo Outbox e ACK.
+
+La sospensione della missione rifiuta i nuovi eventi con 409 `suspended` e mette in pausa quelli in attesa fino alla riabilitazione. La rimozione revoca il token e conclude come `interrupted` i run ancora in coda. Dopo un riavvio ripartono i run in coda delle missioni abilitate. Quelli che erano già in esecuzione seguono la normale regola di interruzione.
 
 ## Comportamento del runner
 

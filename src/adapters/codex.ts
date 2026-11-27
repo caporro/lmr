@@ -5,7 +5,7 @@ import { z } from "zod";
 import { StringDecoder } from "node:string_decoder";
 import { openMessageTool } from "./message-tool.js";
 import { codexEnvironment, codexRpc, killGroup } from "./codex-rpc.js";
-import { Problem, runnerPolicy, type Bundle, type Harness, type HarnessStatus, type Inspection,
+import { Problem, triggerInputHint, runnerPolicy, type Bundle, type Harness, type HarnessStatus, type Inspection,
   type Outcome, type SendTool } from "../contract.js";
 
 const settings = z.strictObject({
@@ -122,7 +122,7 @@ export class Codex implements Harness {
     this.quota = { runner: runnerId, expires: Date.now() + 60000, promise };
     return promise;
   }
-  async run({ manifest: m, files }: Bundle, workspace: string, signal: AbortSignal,
+  async run({ manifest: m, files, triggered }: Bundle, workspace: string, signal: AbortSignal,
     missionEnv: Record<string, string>, messages?: SendTool): Promise<Omit<Outcome, "attachments">> {
     const p = settings.parse(m.parameters);
     const timeout = AbortSignal.timeout(p.timeout_seconds * 1000);
@@ -144,6 +144,7 @@ export class Codex implements Harness {
       await rm(instructions, { force: true });
       await writeFile(instructions, files.get(m.agent)!, { flag: "wx", mode: 0o600 });
       const prompt = ["Execute this LRP mission autonomously. Do not ask a human to run or approve steps.",
+        ...(triggered ? [triggerInputHint] : []),
         "Read package/" + m.mission + ". Package-relative references resolve inside package/.",
         "Skill entrypoints: " + JSON.stringify(m.skills) + ". Read relevant skill resources.",
         "Input assets: " + JSON.stringify(m.assets) + ".",

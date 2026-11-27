@@ -112,6 +112,7 @@ export async function execute(
   projects: string,
   references: Record<string, string> = {},
   makeTool?: (manifest: Manifest) => SendTool | undefined,
+  eventJson?: string,
 ): Promise<Outcome> {
   signal.throwIfAborted();
   const bundle = await unpack(zip, harness.policy);
@@ -119,7 +120,7 @@ export async function execute(
   const messages = makeTool?.(bundle.manifest);
   // Only the runner-side sender may access channel bindings and physical recipients.
   const { channels, allowed_destinations, ...agentManifest } = bundle.manifest;
-  const agentBundle = { manifest: agentManifest, files: bundle.files };
+  const agentBundle = { manifest: agentManifest, files: bundle.files, triggered: eventJson !== undefined };
   const persistent = bundle.manifest.workspace === "persistent";
   let workspace: string;
   if (persistent) {
@@ -140,6 +141,8 @@ export async function execute(
     }
     await mkdir(join(workspace, "output"));
     await mkdir(join(workspace, "tmp"));
+    if (eventJson !== undefined)
+      await writeFile(join(workspace, "tmp/event.json"), eventJson, { flag: "wx", mode: 0o600 });
     let result: Omit<Outcome, "attachments">;
     try {
       result = await harness.run(agentBundle, workspace, signal, env, messages);

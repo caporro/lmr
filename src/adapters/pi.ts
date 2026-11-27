@@ -2,7 +2,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { Problem, type Bundle, type Harness, type HarnessStatus, type SendTool } from "../contract.js";
+import { Problem, triggerInputHint, type Bundle, type Harness, type HarnessStatus, type SendTool } from "../contract.js";
 import { messageTool, openRunTools } from "./message-tool.js";
 import { piTools } from "./pi-tools.js";
 import { readPiModels, runPiRpc } from "./pi-rpc.js";
@@ -102,7 +102,7 @@ export class Pi implements Harness {
     if (!(await this.availableModels()).includes(model))
       throw new Problem(422, "unknown_model", "Model not enabled on this runner");
   }
-  async run({ manifest: m, files }: Bundle, workspace: string, signal: AbortSignal,
+  async run({ manifest: m, files, triggered }: Bundle, workspace: string, signal: AbortSignal,
     env: Record<string, string>, messages?: SendTool) {
     const { model, timeout_seconds } = parameters.parse(m.parameters);
     await this.validate(m.parameters);
@@ -129,6 +129,7 @@ export class Pi implements Harness {
           "--append-system-prompt", agentFile, "--tools", "mcp__lrp__*"],
         prompt: [
           "Execute the installed mission below using the lrp workspace tools. All tool paths are relative to the mission workspace.",
+          ...(triggered ? [triggerInputHint] : []),
           "Package references are relative to package/. Read applicable skill instructions and their relative resources.",
           "Skills: " + JSON.stringify(m.skills.map(path => "package/" + path)),
           "Assets: " + JSON.stringify(m.assets.map(path => "package/" + path)),
