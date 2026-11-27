@@ -178,7 +178,7 @@ con un modello restituito da `/v1/parameters`, poi seguire pubblicazione, avvio 
 ritiro del README. Conservare lo ZIP originale per i retry. Le prove reali consumano
 la quota dell'account e vanno avviate deliberatamente, non in CI.
 
-Il workflow di pubblicazione su `main` comprende il target `codex` per Linux ARM64.
-Quando seleziona questo target genera i tag `ghcr.io/caporro/lmr:codex` e
-`ghcr.io/caporro/lmr:codex-<SHA>`. Per usare l’immagine pubblicata, impostare
+Il workflow di pubblicazione sui tag Git di release comprende il target `codex` per Linux ARM64.
+Quando seleziona questo target genera i tag `ghcr.io/caporro/lmr:codex`,
+`ghcr.io/caporro/lmr:codex-<SHA>` e `ghcr.io/caporro/lmr:codex-<tag Git>`. Per usare l’immagine pubblicata, impostare
 `LMR_IMAGE` su uno di questi tag e avviare il servizio Compose con `--no-build --pull always`.

@@ -50,8 +50,8 @@ test("selection uses the whole unpublished Git range, including both sides of a 
     return git("rev-parse", "HEAD");
   }
   const script = fileURLToPath(new URL("../.github/scripts/runner-images.mjs", import.meta.url));
-  function matrix(base, head, event = "push") {
-    const output = execFileSync(process.execPath, [script, base, head, event], { cwd, encoding: "utf8" });
+  function matrix(base, head) {
+    const output = execFileSync(process.execPath, [script, base, head], { cwd, encoding: "utf8", stdio: "pipe" });
     return JSON.parse(output).include.map(row => row.target);
   }
   git("init", "-q");
@@ -65,8 +65,8 @@ test("selection uses the whole unpublished Git range, including both sides of a 
   assert.deepEqual(matrix(first, third), ["pi", "copilot"]);
   assert.deepEqual(matrix(second, third), []);
   assert.deepEqual(matrix("", third), all);
-  assert.deepEqual(matrix(third, third, "workflow_dispatch"), all);
-  assert.deepEqual(matrix(third, first), []);
+  assert.deepEqual(matrix(third, "HEAD"), []);
+  assert.throws(() => matrix(third, first), /precedes the last successful publication/);
   renameSync(join(cwd, "src/adapters/copilot.ts"), join(cwd, "src/adapters/pi.ts"));
   const reverted = commit();
   assert.deepEqual(matrix(first, reverted), ["pi", "copilot"]);

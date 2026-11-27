@@ -2,19 +2,18 @@ name: Publish runner images
 
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
 
 concurrency:
-  group: publish-runner-images-${{ github.ref }}
-  cancel-in-progress: false
+  group: publish-runner-images
+  queue: max
 
 jobs:
   test:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref_type == 'tag' && github.event.created && !github.event.deleted
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:
@@ -35,12 +34,11 @@ jobs:
         id: images
         env:
           GH_TOKEN: ${{ github.token }}
-          FORCED_PUSH: ${{ github.event.forced }}
         run: |
+          # The last successful main push is the baseline for the first tagged release.
           base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow publish-antigravity.yml \
-            --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
-          if [[ "$FORCED_PUSH" == "true" ]]; then base=""; fi
-          matrix=$(node .github/scripts/runner-images.mjs "$base" "$GITHUB_SHA" "$GITHUB_EVENT_NAME")
+            --event push --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+          matrix=$(node .github/scripts/runner-images.mjs "$base" HEAD)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "publish=$(jq '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
           jq -r '"Images selected for linux/arm64: " + ([.include[].target] | if length == 0 then "none" else join(", ") end)' \
@@ -64,6 +62,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.test.outputs.matrix) }}
     permissions:
+      actions: read
       contents: read
       packages: write
     env:
@@ -72,13 +71,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check main before re-running a publish job
+      - name: Check the release before retrying a publish job
         if: github.run_attempt != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
-            echo "::error::Re-run the workflow on the current main revision to preserve the image tags."
+          latest=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow publish-antigravity.yml \
+            --event push --limit 1 --json databaseId --jq '.[0].databaseId')
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$latest" != "$GITHUB_RUN_ID" || "$tag_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::Only the latest release run can be retried, with its original tag."
             exit 1
           fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -98,6 +100,7 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ matrix.target }}
+            ${{ env.IMAGE }}:${{ matrix.target }}-${{ github.ref_name }}
             ${{ env.IMAGE }}:${{ matrix.target }}-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

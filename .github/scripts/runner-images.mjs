@@ -57,13 +57,14 @@ export function affectedImages(paths, beforeDockerfile, afterDockerfile) {
   return targets.filter(target => affected.has(target));
 }
 
-function select(base, head, manual) {
+function select(base, head) {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
   const ancestor = (a, b) => spawnSync("git", ["merge-base", "--is-ancestor", a, b]).status === 0;
   if (!base) return targets;
   // A rerun of an old workflow must not roll back the moving GHCR tags.
-  if (base !== head && ancestor(head, base)) return [];
-  if (manual || !ancestor(base, head)) return targets;
+  if (base === git("rev-parse", head).trim()) return [];
+  if (ancestor(head, base)) throw new Error("Release precedes the last successful publication");
+  if (!ancestor(base, head)) return targets;
   function dockerfileAt(ref) {
     const result = spawnSync("git", ["show", ref + ":Dockerfile"], { encoding: "utf8" });
     return result.status === 0 ? result.stdout : undefined;
@@ -86,7 +87,7 @@ function select(base, head, manual) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [base, head, event] = process.argv.slice(2);
-  const selected = select(base, head, event === "workflow_dispatch");
+  const [base, head] = process.argv.slice(2);
+  const selected = select(base, head);
   console.log(JSON.stringify({ include: selected.map(target => ({ target, cli: cli[target] })) }));
 }
