@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { affectedImages } from "../.github/scripts/runner-images.mjs";
+
+const all = ["antigravity", "pi", "copilot"];
+
+test("publishing selects affected adapters and shared inputs", () => {
+  assert.deepEqual(affectedImages(["src/main-pi.ts", "src/adapters/pi-tools.ts"]), ["pi"]);
+  assert.deepEqual(affectedImages(["src/main.ts", "docker/antigravity-releases.json"]), ["antigravity"]);
+  assert.deepEqual(affectedImages(["src/adapters/workspace-tools.ts"]), ["pi", "copilot"]);
+  assert.deepEqual(affectedImages(["docker/start-keyring.sh"]), ["antigravity", "copilot"]);
+  for (const path of ["src/server.ts", "src/adapters/message-tool.ts", "package-lock.json", ".dockerignore",
+    ".github/workflows/publish-antigravity.yml", "src/new-runtime.ts"]) {
+    assert.deepEqual(affectedImages([path]), all, path);
+  }
+  assert.deepEqual(affectedImages(["README.md", "docs/config.md", "test/pi.test.mjs",
+    "examples/make-mission.mjs", "compose.yaml", "compose.pi.yaml"]), []);
+});
+
+test("Dockerfile changes follow FROM and COPY dependencies of each target", () => {
+  const before = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  assert.deepEqual(affectedImages(["Dockerfile"], before, before), []);
+  for (const [line, expected] of [
+    ["ENV LRP_PI_VERSION", ["pi"]], ["ENV COPILOT_VERSION", ["copilot"]],
+    ["RUN node /tmp/lrp-install", ["antigravity"]],
+    ["ENV XDG_RUNTIME_DIR", ["antigravity", "copilot"]], ["RUN npm run build", all],
+  ]) {
+    const after = before.replace(line, "# fixture\n" + line);
+    assert.notEqual(after, before, line);
+    assert.deepEqual(affectedImages(["Dockerfile"], before, after), expected, line);
+  }
+});
+
+test("selection uses the whole unpublished Git range, including both sides of a rename", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "lmr-image-selection-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+    "-c", "commit.gpgSign=false", ...args], { cwd, encoding: "utf8" }).trim();
+  function commit() {
+    git("add", "-A");
+    git("commit", "-qm", "fixture");
+    return git("rev-parse", "HEAD");
+  }
+  const script = fileURLToPath(new URL("../.github/scripts/runner-images.mjs", import.meta.url));
+  function matrix(base, head, event = "push") {
+    const output = execFileSync(process.execPath, [script, base, head, event], { cwd, encoding: "utf8" });
+    return JSON.parse(output).include.map(row => row.target);
+  }
+  git("init", "-q");
+  mkdirSync(join(cwd, "src/adapters"), { recursive: true });
+  writeFileSync(join(cwd, "src/adapters/pi.ts"), "adapter");
+  const first = commit();
+  renameSync(join(cwd, "src/adapters/pi.ts"), join(cwd, "src/adapters/copilot.ts"));
+  const second = commit();
+  writeFileSync(join(cwd, "README.md"), "documentation");
+  const third = commit();
+  assert.deepEqual(matrix(first, third), ["pi", "copilot"]);
+  assert.deepEqual(matrix(second, third), []);
+  assert.deepEqual(matrix("", third), all);
+  assert.deepEqual(matrix(third, third, "workflow_dispatch"), all);
+  assert.deepEqual(matrix(third, first), []);
+  renameSync(join(cwd, "src/adapters/copilot.ts"), join(cwd, "src/adapters/pi.ts"));
+  const reverted = commit();
+  assert.deepEqual(matrix(first, reverted), ["pi", "copilot"]);
+});
