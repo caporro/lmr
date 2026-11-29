@@ -1,9 +1,9 @@
 ---
-name: lrp-missions
-description: Prepare, publish and run a LoadMission (LRP) mission on a runner the user names. Check its runs and collect the result and attachments in the user's project, including from a later session.
+name: loadmission-runner-client
+description: Prepare, publish and run missions on a named LoadMission runner using the LoadMission Runner Protocol (LRP). Check its runs and collect the result and attachments in the user's project, including from a later session.
 ---
 
-# LRP missions
+# LoadMission Runner Client
 
 A *runner* is a service that executes a mission using an agent runtime called a *harness*. You act as the client. Send a self-contained package to the runner the user names and collect the result in their project. The runner can keep working after the chat closes. Its agent receives the files you package and a remote workspace. Include any instructions or inputs it needs from the conversation, project or external definitions.
 
@@ -14,7 +14,7 @@ The client script requires Python 3.9+ on macOS or Linux, network access to the 
 Run the commands below **from the destination project directory**. Set `SKILL_DIR` to the directory containing this `SKILL.md`. For the personal Codex installation, the setup looks like this:
 
 ```sh
-SKILL_DIR="$HOME/.codex/skills/lrp-missions"
+SKILL_DIR="$HOME/.codex/skills/loadmission-runner-client"
 lrp() { python3 "$SKILL_DIR/scripts/lrp.py" "$@"; }
 lrp runners
 ```

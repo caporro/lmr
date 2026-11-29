@@ -1,4 +1,4 @@
-// Run from the repository after npm run build: node --test test/lrp-missions-client.mjs
+// Run from the repository after npm run build: node --test test/loadmission-runner-client.mjs
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { server } from "../dist/server.js";
 
 const exec = promisify(execFile);
-const skill = fileURLToPath(new URL("../skills/lrp-missions/", import.meta.url));
+const skill = fileURLToPath(new URL("../skills/loadmission-runner-client/", import.meta.url));
 
 test("portable client selects a runner, resumes publication and verifies collection before ACK", async (t) => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "lrp-client-")));
