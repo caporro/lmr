@@ -1,61 +1,58 @@
-# lm-runner
+# LoadMission Runner
 
-Runner autonomo per il protocollo LRP v1. Un client pubblica un pacchetto ZIP con missione, agente, skill e allegati. Il runner conserva la versione ricevuta, esegue le scadenze sul proprio calendario e conserva i risultati fino alla conferma di ritiro. Per avviare o ritirare una missione basta un client HTTP con il token dell’istanza.
+LoadMission Runner (LMR) executes missions using the LoadMission Runner Protocol (LRP v1). An HTTP client sends a ZIP containing the task, agent instructions, skills and input files. The runner stores the published version, executes it on its own schedule and keeps the result until the client acknowledges receipt. Clients authenticate with the instance token.
 
-## Variante Codex
+## Codex runner
 
-Il target Docker `codex` aggiunge un harness Codex CLI con login ChatGPT allo stesso core LRP.
-Supporta catalogo modelli ed effort, missioni non interattive, calendario, workspace persistenti,
-ambiente della missione, tool Telegram del core, consumi e quote dell'account.
-Per build, login, servizio persistente, isolamento e test vedere [Runner Codex](docs/codex.md).
-La configurazione di esempio è in `compose.codex.yaml`.
+The `codex` Docker target adds Codex CLI with ChatGPT sign-in to the same LRP server. It supports model discovery, reasoning effort, unattended missions, schedules, persistent workspaces, mission environment variables, Telegram tools, usage and account limits.
+See the [Codex runner guide](docs/codex.md) for build, sign-in, deployment, isolation and tests. The example configuration is in `compose.codex.yaml`.
 
-## Un container per runner
+## One container per runner
 
-Una singola immagine contiene il server LRP, lo scheduler e l’harness scelto in fase di build. Il servizio `runner` esegue ogni missione avviando la CLI come processo locale e fornendole gli strumenti per il workspace della missione. Il target `antigravity` include Antigravity CLI (`agy`) 1.5.14, verificata tramite SHA-512. Il target `copilot` include GitHub Copilot CLI 1.0.114 e Microsoft Copilot SDK 2.0.1. Il target `pi` include Pi CLI 1.6.0 e usa le API a consumo. Il target `codex` include Codex CLI 0.171.0 e usa il login ChatGPT.
+Each image contains the LRP server, the scheduler and the harness selected at build time. The `runner` service starts the CLI as a local process for each mission and gives it tools for the mission workspace. The `antigravity` target includes Antigravity CLI (`agy`) 1.5.14, verified with SHA-512. The `copilot` target includes GitHub Copilot CLI 1.0.114 and Microsoft Copilot SDK 2.0.1. The `pi` target includes Pi CLI 1.6.0 and uses metered APIs. The `codex` target includes Codex CLI 0.171.0 and uses ChatGPT sign-in.
 
-Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservano SQLite in `/data/runner/`, i progetti persistenti in `/data/missions/` e il profilo di Antigravity in `/data/antigravity/`. Copilot usa `/data/copilot/` e Codex usa `/data/codex/`. Antigravity e Copilot conservano il portachiavi Linux e il materiale per sbloccarlo nel profilo del proprio harness. Chi amministra il volume può accedere a quelle credenziali. Usare un volume dedicato per ogni istanza attiva.
+The `runner-data` volume is mounted at `/data`. New instances store SQLite in `/data/runner/`, persistent projects in `/data/missions/` and the Antigravity profile in `/data/antigravity/`. Copilot uses `/data/copilot/` and Codex uses `/data/codex/`. Antigravity and Copilot keep the Linux keyring and its unlock material in their harness profiles. Volume administrators can access these credentials. Give each active instance a dedicated volume.
 
-Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. Ogni harness ha credenziali proprie per accedere al provider. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
+The runner requires an instance secret, `LRP_TOKEN`. A client presenting it can access every mission and result on that instance. Each harness uses separate provider credentials. The shared stack uses TypeScript, Node.js 26, Fastify and SQLite. To add a harness, implement `Harness` from `src/contract.ts`, pass it to `startRunner()` in the variant's entry point and add a Dockerfile target.
 
-## Runner Antigravity e piani Google
+## Antigravity runner and Google plans
 
-LMR esegue le missioni invocando la CLI ufficiale di Google con `agy -p`. L’operatore sceglie l’account durante il login nella CLI. La CLI gestisce l’autenticazione e LMR riusa la sessione aperta dall’operatore.
+LMR executes missions by invoking Google's official CLI with `agy -p`. The operator chooses an account when signing in through the CLI. LMR reuses that session.
 
-Google documenta `agy -p` per script diretti e pipeline CI. Per i piani personali, inclusi Google AI Pro e Ultra, indica che l’integrazione della CLI come motore di un’applicazione terza non è supportata. LMR usa la CLI in questo modo. Per Gemini Enterprise e le offerte aziendali indicate nei termini di Antigravity si applica l’accordo dell’organizzazione. Verifica con l’amministratore se copre questo utilizzo. [FAQ di Antigravity sull’uso della CLI](https://antigravity.google/docs/faq/#can-i-use-antigravity-cli-headless-mode-in-third-party-coding-agents-or-automate-account-switching) · [Termini di Antigravity](https://antigravity.google/terms)
+Google documents `agy -p` for direct scripting and CI. For personal plans, including Google AI Pro and Ultra, Google says that wrapping the CLI in a third-party application is unsupported. LMR uses the CLI as its execution engine. For Gemini Enterprise and the business offerings listed in the Antigravity terms, the organization's agreement applies. Check with your administrator whether it covers this use. [Antigravity CLI FAQ](https://antigravity.google/docs/faq/#can-i-use-antigravity-cli-headless-mode-in-third-party-coding-agents-or-automate-account-switching) · [Antigravity terms](https://antigravity.google/terms)
 
-Puoi [costruire l’immagine Antigravity in locale](#build-locale-di-antigravity) dai sorgenti di LMR. La build scarica da Google il binario ufficiale per l’architettura scelta, ne verifica lo SHA-512 e lo include nell’immagine locale. Le condizioni del piano si applicano anche a questa installazione.
+You can [build the Antigravity image locally](#build-the-antigravity-image-locally) from LMR source. The build downloads Google's official binary for the selected architecture, verifies its SHA-512 checksum and includes it in the local image. The account's plan terms also apply to a local installation.
 
-## Runner Pi con API key
+## Pi runner with an API key
 
-Costruisci una sola immagine con `docker build --target pi -t lm-runner:pi .`. Ogni istanza usa un file di ambiente privato, un nome progetto Compose, un volume e una porta propri. Esempio di configurazione per `.env.pi-personale` (permessi 0600):
+Build the image with `docker build --target pi -t lm-runner:pi .`. Give each instance a private environment file, Compose project name, volume and port. For example, create `.env.pi-personal` with permissions `0600`.
 
 ```dotenv
-COMPOSE_PROJECT_NAME=lm-pi-personale
-RUNNER_ID=pi-personale
+COMPOSE_PROJECT_NAME=lm-pi-personal
+RUNNER_ID=pi-personal
 LRP_PORT=4111
 LMR_IMAGE=lm-runner:pi
-LRP_TOKEN=<token LRP dell'istanza>
-LRP_PI_API_KEY=<chiave API OpenAI>
+LRP_TOKEN=<instance LRP token>
+LRP_PI_API_KEY=<OpenAI API key>
 ```
 
 ```sh
-docker compose --env-file .env.pi-personale -f compose.yaml -f compose.pi.yaml up -d --pull never runner
+docker compose --env-file .env.pi-personal -f compose.yaml -f compose.pi.yaml up -d --pull never runner
 ```
 
-Per OpenAI basta `LRP_PI_API_KEY`. `GET /v1/parameters` restituisce in `parameters.model.options` il catalogo che il Pi installato nell’immagine espone via RPC con `get_available_models` per quel provider. La lettura è locale e il runner la conserva per 60 secondi. La prima inferenza verifica l’accesso effettivo della chiave al modello.
+For OpenAI, `LRP_PI_API_KEY` is the only provider credential required. `GET /v1/parameters` returns the installed Pi CLI's model catalog for that provider in `parameters.model.options`. The runner reads it locally through the `get_available_models` RPC and caches it for 60 seconds. The first inference request verifies the key's access to the selected model.
 
-Per limitare la scelta, imposta ad esempio `LRP_PI_MODELS=gpt-5.4-mini`. Il filtro accetta ID separati da virgole. Se manca o è vuoto, il runner espone l’intero elenco. Se nessun ID corrisponde, l’endpoint restituisce HTTP 503 con `models_unavailable`. La validazione delle missioni usa lo stesso elenco. Ogni missione specifica un modello e può impostare `timeout_seconds` (1–3600, default 600).
+To restrict model selection, set `LRP_PI_MODELS` to a comma-separated list such as `gpt-5.4-mini`. An unset or empty filter exposes the full catalog. If no IDs match, the endpoint returns HTTP 503 with `models_unavailable`. The runner validates missions against the same list. Each mission specifies a model and can set `timeout_seconds` from 1 to 3600 (default 600).
 
-Per il gateway usa un secondo file con identità, credenziali e porta distinte. Imposta `LRP_PI_BASE_URL` alla base API (incluso il percorso richiesto, ad esempio `/v1`), `LRP_PI_API` a `openai-completions` o `openai-responses` e `LRP_PI_GATEWAY_MODELS` agli ID del provider personalizzato di Pi, separati da virgole. Il gateway riceve la chiave con autenticazione Bearer. Per migrare una configurazione gateway precedente, sposta gli ID in `LRP_PI_GATEWAY_MODELS`. Usa `LRP_PI_MODELS` solo per filtrare quel catalogo.
+For a gateway, use a second file with a separate instance ID, credentials and port. Set `LRP_PI_BASE_URL` to the API base URL, including any required path such as `/v1`. Set `LRP_PI_API` to `openai-completions` or `openai-responses`, and `LRP_PI_GATEWAY_MODELS` to the custom Pi provider's comma-separated model IDs. The gateway receives the API key as a bearer token. When migrating an older gateway configuration, move the model IDs to `LRP_PI_GATEWAY_MODELS`. Use `LRP_PI_MODELS` to filter that catalog.
 
-Ogni esecuzione apre una sessione RPC temporanea con file e strumenti MCP limitati al workspace della missione. Gli script in `package/` e `scripts/` passano dallo stesso `run_script` di Copilot, con le variabili della missione e i permessi Linux del runner. La chiave del modello entra nel processo Pi. Le skill LRP sono lette dal pacchetto anche senza frontmatter. I file in `output/` e `result.json` seguono le regole LRP comuni.
+Each run opens a temporary RPC session with file access and MCP tools scoped to the mission workspace. Scripts under `package/` and `scripts/` use the same `run_script` tool as Copilot, with the mission environment and the runner's Linux permissions. Pi receives the model API key. It reads packaged LRP skills with or without frontmatter. Files in `output/` and the root `result.json` follow the common LRP delivery rules.
 
-Pi esporta i token disponibili per run, inclusi i contatori osservati prima di un’interruzione. Per OpenAI un importo positivo calcolato dal catalogo di Pi è marcato come stima; per il gateway si esportano i token. La capacità `accountLimits` è disattivata. Il test con la CLI reale usa un provider simulato su loopback: dopo la build, eseguire `LRP_TEST_PI_BIN=/percorso/assoluto/pi node --test test/pi.test.mjs`.
+Pi reports available token counts per run, including those observed before an interruption. For OpenAI, a positive cost computed from Pi's catalog is marked as an estimate. For a gateway, the runner reports tokens. The `accountLimits` capability is disabled. To test the real Pi CLI with a simulated provider on loopback, build the project and run `LRP_TEST_PI_BIN=/absolute/path/to/pi node --test test/pi.test.mjs`.
 
-## Runner Copilot e login da browser
+## Copilot runner and browser sign-in
 
-Per provare il target dal checkout, crea un’istanza Compose dedicata. Il file di ambiente seguente assegna alla nuova istanza una porta, un’identità, un volume e due chiavi propri.
+To try the target from a checkout, create a dedicated Compose instance. The following environment file gives it its own port, identity, volume and two keys.
 
 ```sh
 docker build --target copilot -t lmr-copilot:local .
@@ -69,7 +66,7 @@ docker compose --env-file .env.copilot up -d --pull never runner
 docker compose --env-file .env.copilot exec runner copilot login --device-code
 ```
 
-Apri l’indirizzo GitHub mostrato nel terminale, anche dal browser di un altro computer. Inserisci il codice, scegli l’account con accesso a Copilot e conferma. Attendi la conferma nel terminale. Il runner legge lo stesso profilo della CLI a ogni nuova esecuzione. Riusa il file di ambiente e il volume Compose dopo un riavvio o un aggiornamento. [Login GitHub Copilot da terminale](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+Open the GitHub URL shown in the terminal. You can use a browser on another computer. Enter the device code, choose the account with Copilot access and confirm. Wait for confirmation in the terminal. The runner reuses the CLI profile on every run. Keep the same environment file and Compose volume across restarts and upgrades. [GitHub Copilot CLI authentication](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
 
 ```sh
 . ./.env.copilot
@@ -79,25 +76,25 @@ curl -fsS -H "$auth" "$base/v1/health"
 curl -fsS -H "$auth" "$base/v1/parameters"
 ```
 
-Prima del login lo stato dell’harness è `login_required`. Dopo l’autorizzazione, `ready` indica che il runtime riesce anche a leggere il catalogo dei modelli. Per provare una missione usa la procedura «Pubblicare ed eseguire una missione» più sotto. Il workflow di pubblicazione produce i tag `ghcr.io/caporro/lmr:copilot` e `ghcr.io/caporro/lmr:copilot-<SHA>`. Per usare un tag pubblicato sulla VM impostalo in `LMR_IMAGE` e avvia Compose con `--pull always`.
+Before sign-in, the harness reports `login_required`. After authorization, `ready` means the runtime can also read the model catalog. To try a mission, follow [Publish and run a mission](#publish-and-run-a-mission). The release workflow produces the tags `ghcr.io/caporro/lmr:copilot` and `ghcr.io/caporro/lmr:copilot-<SHA>`. To use a published tag on a VM, set `LMR_IMAGE` to that tag and start Compose with `--pull always`.
 
-Per ogni run l’adattatore avvia un runtime SDK su stdio e passa le istruzioni di `agent` alla sessione. Il tool `run_script` esegue file in `package/` o `scripts/` tramite Node, Python, sh o bash e riceve le variabili dichiarate dalla missione. Gli script girano come utente del container e devono essere fidati. Copilot può usare i tool per i file del workspace e, se la missione lo prevede, `lrp-invia_messaggio` per Telegram. I consumi provengono dagli eventi per modello e le quote da `account.getQuota`. [SDK TypeScript](https://github.com/microsoft/copilot-sdk/tree/main/nodejs) · [Metriche](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/usage-and-billing.md)
+For each run, the adapter starts an SDK runtime over stdio and supplies the session with the `agent` instructions. The `run_script` tool executes files in `package/` or `scripts/` with Node, Python, sh or bash and receives the mission's declared environment variables. These scripts run as the container user and must be trusted. Copilot can use the workspace file tools and, when the mission allows it, the `lrp-invia_messaggio` Telegram tool. Usage comes from per-model events and quotas from `account.getQuota`. [TypeScript SDK](https://github.com/microsoft/copilot-sdk/tree/main/nodejs) · [Usage metrics](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/usage-and-billing.md)
 
-## Pubblicazione delle immagini su GHCR
+## Publishing images to GHCR
 
-GitHub Actions esegue i test sulle pull request. La pubblicazione su GHCR parte quando viene inviato un nuovo tag Git nel formato `vMAJOR.MINOR.PATCH`, per esempio `v0.2.0`. Il workflow verifica il commit del tag e pubblica per `linux/arm64` le immagini interessate dalle modifiche successive all’ultima esecuzione di pubblicazione riuscita. Per il primo tag usa come riferimento l’ultima esecuzione riuscita su `main`. In assenza di storico costruisce tutte le immagini.
+GitHub Actions runs tests on pull requests. Pushing a new Git tag matching `vMAJOR.MINOR.PATCH`, such as `v0.2.0`, triggers publication to GHCR. The workflow verifies the tagged commit and publishes the affected `linux/arm64` images based on changes since the last successful publication. For the first tag it uses the last successful run on `main` as the baseline. With no history, it builds all images.
 
-Una modifica a un adapter seleziona la sua immagine, `workspace-tools.ts` seleziona Pi e Copilot e una modifica al runtime comune seleziona tutti i runner. Se il tag comprende solo documentazione, test, esempi o file Compose, il workflow esegue soltanto i test. Il riepilogo elenca i target selezionati. Ogni immagine pubblicata riceve il tag mobile dell’harness, il tag con lo SHA e quello con la versione, per esempio `ghcr.io/caporro/lmr:antigravity-v0.2.0`. Le release vengono pubblicate una alla volta. Per fissare un’immagine si può usare anche il digest riportato nel riepilogo.
+An adapter change selects its image. Changes to `workspace-tools.ts` select Pi and Copilot, and changes to the shared runtime select all runners. A release containing only documentation, tests, examples or Compose files runs the tests. The workflow summary lists the selected targets. Each image gets a moving harness tag, a commit SHA tag and a version tag such as `ghcr.io/caporro/lmr:antigravity-v0.2.0`. Releases run one at a time. To pin an image, use the digest in the summary.
 
-Se usi un’immagine precompilata dal pacchetto privato, sulla VM basta copiare `compose.yaml` e accedere a GHCR come utente che esegue Docker. Al prompt della password incolla un personal access token GitHub **classic** con `read:packages`, associato a un account con accesso in lettura al pacchetto. [Autenticazione GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+To use a prebuilt image from the private package, copy `compose.yaml` to the VM and sign in to GHCR as the user who runs Docker. At the password prompt, enter a **classic** GitHub personal access token with `read:packages` for an account with read access to the package. [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
 
 ```sh
-docker login ghcr.io -u NOME_UTENTE_GITHUB
+docker login ghcr.io -u GITHUB_USERNAME
 ```
 
-## Primo accesso da una VM senza browser
+## First sign-in from a headless VM
 
-Connettersi alla VM via SSH. Nella cartella che contiene `compose.yaml`, preparare il file `.env` una volta. Sul sistema ospite servono Docker con Compose, una shell e OpenSSL. Il comando protegge il file da sovrascritture.
+Connect to the VM over SSH. In the directory containing `compose.yaml`, create `.env` once. The host needs Docker with Compose, a shell and OpenSSL. The command refuses to overwrite an existing file.
 
 ```sh
 (
@@ -109,40 +106,40 @@ Connettersi alla VM via SSH. Nella cartella che contiene `compose.yaml`, prepara
 )
 ```
 
-### Build locale di Antigravity
+### Build the Antigravity image locally
 
-Dalla radice del repository, sulla macchina che eseguirà il runner, esegui la build del target `antigravity`.
+From the repository root on the machine that will host the runner, build the `antigravity` target.
 
 ```sh
 docker build --target antigravity -t lm-runner:antigravity .
 ```
 
-Aggiungi `LMR_IMAGE=lm-runner:antigravity` al file `.env` appena preparato. Avvia il runner usando l’immagine locale.
+Add `LMR_IMAGE=lm-runner:antigravity` to the `.env` file you just created. Start the runner with the local image.
 
 ```sh
 docker compose up -d --pull never runner
 ```
 
-Se invece hai scelto l’immagine precompilata, usa il file `.env` iniziale e, dopo il login a GHCR, avvia il runner con `docker compose up -d --pull always runner`.
+If you chose the prebuilt image, use the original `.env` file, sign in to GHCR and run `docker compose up -d --pull always runner`.
 
-### Login Google
+### Google sign-in
 
-Con il runner avviato, accedi dalla CLI ufficiale.
+Once the runner is up, sign in through the official CLI.
 
 ```sh
 docker compose exec runner agy acp --login
 ```
 
-1. Copiare il link mostrato nel terminale della VM e aprirlo nel browser del proprio computer.
-2. Selezionare l’account Google previsto per questa istanza e completare l’autorizzazione. Per la scelta dell’account vedere [Runner Antigravity e piani Google](#runner-antigravity-e-piani-google).
-3. Copiare il codice di autorizzazione e incollarlo nel terminale SSH in attesa. La CLI accetta anche l’intero URL finale dalla barra degli indirizzi del browser. Premere Invio.
-4. Verificare l’account con `docker compose exec runner agy models`. L’elenco dei modelli indica che una nuova invocazione della CLI può usare la sessione.
+1. Copy the link from the VM terminal and open it in a browser on your computer.
+2. Select the Google account for this instance and authorize access. See [Antigravity runner and Google plans](#antigravity-runner-and-google-plans) when choosing the account.
+3. Paste the authorization code into the waiting SSH terminal and press Enter. The CLI also accepts the entire final URL from the browser's address bar.
+4. Run `docker compose exec runner agy models`. A successful model listing confirms that a new CLI process can use the session.
 
-Il comando di login opera nel container già in esecuzione. La macchina con il browser può essere diversa dalla macchina che ospita il runner. [Login da terminale Antigravity](https://antigravity.google/docs/ide/extensions/acp)
+The login command runs inside the existing container. The browser can run on a separate machine. [Antigravity terminal sign-in](https://antigravity.google/docs/ide/extensions/acp)
 
-**Durata della sessione.** Durante il normale utilizzo la CLI riusa il profilo e rinnova l’accesso tramite OAuth. Google può revocare l’autorizzazione o richiedere un nuovo accesso. Tra le cause documentate per i refresh token c’è il mancato utilizzo per sei mesi. Questo termine riguarda l’inattività del token. Se `agy models` chiede di autenticarsi di nuovo, ripetere il comando di login nello stesso container. Mantenere il volume `runner-data` anche durante gli aggiornamenti. Il token LRP resta valido finché l’operatore lo cambia. [OAuth di Google e scadenza dei refresh token](https://developers.google.com/identity/protocols/oauth2#expiration)
+**Session lifetime.** The CLI reuses the profile and renews access through OAuth. Google can revoke access or require a fresh sign-in. One documented reason for refresh-token expiration is six months of inactivity. If `agy models` requests sign-in, repeat the login command in the same container. Retain the `runner-data` volume across upgrades. The LRP token stays valid until the operator changes it. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
 
-Per controllare l’API dalla VM:
+To check the API from the VM, run:
 
 ```sh
 . ./.env
@@ -152,32 +149,32 @@ curl -fsS -H "$auth" "$base/v1/health"
 curl -fsS -H "$auth" "$base/v1/parameters"
 ```
 
-La configurazione Compose espone la porta su loopback. Per collegare un client remoto tramite HTTPS, configurare un reverse proxy oppure `TLS_CERT_FILE` e `TLS_KEY_FILE` sul runner.
+Compose binds the port to loopback. To connect a remote client over HTTPS, configure a reverse proxy or set `TLS_CERT_FILE` and `TLS_KEY_FILE` on the runner.
 
-### Tre account sulla stessa VM
+### Three accounts on one VM
 
-Usa lo stesso `compose.yaml` e un progetto Compose per ciascun account. Prepara un file per progetto, ad esempio `~/.config/lm-runner/lm-agy2.env`, con `RUNNER_ID`, `LRP_PORT`, `LRP_TOKEN` e `LRP_SECRETS_KEY` distinti come nell’esempio di primo accesso. Compose crea un volume `<progetto>_runner-data` per ciascuno. Per aggiornare un runner già installato riusa il suo nome di progetto, la porta, il file di ambiente e le chiavi originali.
+Use the same `compose.yaml` and a separate Compose project for each account. Create a file for each project, such as `~/.config/lm-runner/lm-agy2.env`, with distinct `RUNNER_ID`, `LRP_PORT`, `LRP_TOKEN` and `LRP_SECRETS_KEY` values as in the first sign-in example. Compose creates a `<project>_runner-data` volume for each. To update an existing runner, keep its original project name, port, environment file and keys.
 
-Se il primo runner è già attivo, avvia gli altri due dalla cartella del Compose con i rispettivi file di ambiente. L’esempio usa l’immagine da GHCR. Per la build locale imposta `LMR_IMAGE=lm-runner:antigravity` in ciascun file e usa `--pull never`.
+If the first runner is already active, start the other two from the Compose directory using their respective environment files. The example uses the GHCR image. For a local build, set `LMR_IMAGE=lm-runner:antigravity` in each file and use `--pull never`.
 
 ```sh
-for progetto in lm-agy2 lm-agy3; do
+for project in lm-agy2 lm-agy3; do
   (
     set -a
-    file="$HOME/.config/lm-runner/$progetto.env"
+    file="$HOME/.config/lm-runner/$project.env"
     . "$file" || exit 1
-    docker compose -f compose.yaml --env-file "$file" -p "$progetto" up -d --pull always runner
+    docker compose -f compose.yaml --env-file "$file" -p "$project" up -d --pull always runner
   ) || break
 done
 ```
 
-Al primo avvio esegui `docker exec -it lm-agy2-runner-1 agy acp --login`, poi ripeti per `lm-agy3-runner-1` selezionando l’altro account Google. Docker riutilizza i layer dell’immagine scaricata per tutti i progetti.
+At first startup, run `docker exec -it lm-agy2-runner-1 agy acp --login`. Repeat for `lm-agy3-runner-1` and choose the other Google account. The Compose projects share the downloaded image layers.
 
-### Aggiornamento dal layout a due volumi
+### Upgrading from the two-volume layout
 
-Prima di avviare la nuova immagine, arrestare l’istanza precedente dalla sua configurazione Compose. Conservare lo stesso progetto e il volume `runner-data`. Il runner apre automaticamente il database preesistente alla radice del volume, insieme al WAL e al lock.
+Before starting the new image, stop the previous instance using its existing Compose configuration. Keep the same project and `runner-data` volume. The runner automatically opens the existing database at the volume root, including its WAL and lock.
 
-Per trasferire un login già configurato, montare il vecchio volume del profilo in sola lettura per un’importazione una tantum. Esempio per il progetto Compose `lm-agy1`, dalla nuova configurazione:
+To transfer an existing login, mount the old profile volume read-only for a one-time import. Run the following from the new configuration for the `lm-agy1` Compose project.
 
 ```sh
 docker pull ghcr.io/caporro/lmr:antigravity
@@ -187,15 +184,15 @@ docker run --rm --entrypoint import-antigravity-home \
   --mount type=volume,src=lm-agy1_runner-data,dst=/data ghcr.io/caporro/lmr:antigravity
 ```
 
-Dopo un’importazione riuscita avviare `docker compose up -d --remove-orphans` e verificare con `docker compose exec runner agy models`. L’importazione copia il profilo in blocco e si ferma se esiste già una destinazione. Il volume di origine resta disponibile. Per una nuova installazione basta la procedura di primo accesso.
+After a successful import, run `docker compose up -d --remove-orphans` and verify with `docker compose exec runner agy models`. The import copies the complete profile and stops if the destination already exists. For a new installation, follow the first sign-in procedure.
 
-## Esecuzione senza Compose
+## Running without Compose
 
-L’immagine si può avviare direttamente con `docker run` o in un Pod Kubernetes. Impostare `RUNNER_ID` e `LRP_TOKEN`, configurare TLS diretto oppure `TLS_PROXY=1` dietro un proxy TLS e montare il volume persistente in `/data`. In Kubernetes usare un solo Pod attivo per identità e archivio SQLite, con il volume scrivibile dall’UID 1000 e `/tmp` scrivibile. Per il login nel Pod eseguire `kubectl exec -it <nome-pod> -- agy acp --login`. La procedura nel browser è identica.
+You can start the image with `docker run` or in Kubernetes. Set `RUNNER_ID` and `LRP_TOKEN`, configure direct TLS or set `TLS_PROXY=1` behind a TLS proxy, and mount the persistent volume at `/data`. In Kubernetes, use one active Pod per identity and SQLite store, give UID 1000 write access to the volume and provide a writable `/tmp`. To sign in, run `kubectl exec -it <pod-name> -- agy acp --login` and follow the same browser procedure.
 
-## Pubblicare ed eseguire una missione
+## Publish and run a mission
 
-Con Node.js 26, `zip`, `curl`, `jq` e le variabili `base` e `auth` definite sopra, l’esempio sceglie un modello dal catalogo del runner. Il modello effettivo viene salvato nel pacchetto. Conservare lo stesso ZIP per ritentare una pubblicazione di esito incerto.
+The example requires Node.js 26, `zip`, `curl`, `jq` and the `base` and `auth` variables defined above. It selects a model from the runner's catalog and records the chosen model in the package. Keep the exact ZIP to retry a publication if the response is lost.
 
 ```sh
 model=$(curl -fsS -H "$auth" "$base/v1/parameters" | jq -er '.parameters.model.options[0]')
@@ -209,7 +206,7 @@ run=$(curl -fsS -H "$auth" --json "{\"request_id\":\"$request\"}" \
 curl -fsS -H "$auth" "$base/v1/runs/$run"
 ```
 
-Questa missione chiede all’agente di leggere un file, rispondere con il testo trovato e consegnare `receipt.txt`. Per un run concluso, acquisire il risultato in una cartella persistente della propria Inbox. Il blocco seguente verifica la consegna attesa per questo esempio e invia l’ACK dopo il salvataggio. Un client generico ripete la verifica per ogni allegato.
+The mission asks the agent to read an input file, reply with its contents and deliver `receipt.txt`. Save the completed result in a persistent inbox directory. The example checks the expected attachment before acknowledging receipt. A general-purpose client must verify each attachment.
 
 ```sh
 (
@@ -232,40 +229,40 @@ JS
 )
 ```
 
-## Modalità di avvio e workspace
+## Start modes and workspaces
 
-### Ambiente di una missione
+### Mission environment
 
-Il manifest può dichiarare fino a 64 variabili, per esempio:
+A manifest can declare up to 64 variables.
 
 ```json
-{ "env": { "JIRA_API_TOKEN": "$JIRA_TOKEN", "ONE_TIME_TOKEN": "valore-di-esempio", "DOLLAR_TEXT": "$$TOKEN" } }
+{ "env": { "JIRA_API_TOKEN": "$JIRA_TOKEN", "ONE_TIME_TOKEN": "example-value", "DOLLAR_TEXT": "$$TOKEN" } }
 ```
 
-Lo script legge `JIRA_API_TOKEN` dal proprio ambiente. Solo una stringa intera del tipo `$NOME` richiama una variabile del runner. Due dollari iniziali rappresentano un dollaro letterale. Tutte le altre stringhe sono letterali, incluso `abc$123`. I valori risolti non vengono espansi di nuovo. Il nome ammette lettere ASCII, cifre e underscore, con lettera o underscore iniziale. Il runner riserva le variabili amministrative e di controllo dei processi, tra cui `LRP_*`, `PATH`, `HOME` e `NODE_OPTIONS`.
+A script reads `JIRA_API_TOKEN` from its environment. A whole string of the form `$NAME` references a runner variable. Two leading dollar signs encode a literal dollar sign. Other strings are literal, including `abc$123`. Values are expanded once. Names can contain ASCII letters, digits and underscores and must start with a letter or underscore. The runner reserves administrative and process-control variables, including `LRP_*`, `PATH`, `HOME` and `NODE_OPTIONS`.
 
-La base Docker comprende i nomi elencati in `LRP_ENV_ALLOW` (separati da virgole) ed effettivamente passati nel container. Un valore salvato via API ha precedenza ed è subito disponibile ai prossimi run. È possibile creare via API anche un nome assente nella base. L'operazione non modifica l'ambiente del processo server o di un run già avviato.
+The Docker environment supplies variables listed in the comma-separated `LRP_ENV_ALLOW` setting and passed into the container. A value saved through the API takes precedence for subsequent runs. The API can also create a variable that has no container value. Updates leave the server process environment and active runs unchanged.
 
-| Operazione autenticata | Effetto |
+| Authenticated operation | Effect |
 | --- | --- |
-| `GET /v1/environment` | Restituisce `items` con `name` e `source` (`container` o `override`). |
-| `PUT /v1/environment/JIRA_TOKEN` con `{"value":"…"}` | Crea o sostituisce il valore. Risponde 204 a salvataggio completato. |
-| `DELETE /v1/environment/JIRA_TOKEN` | Rimuove la sovrascrittura e ripristina la base Docker se presente. Risponde 204 anche se manca la sovrascrittura. |
+| `GET /v1/environment` | Returns `items` with `name` and `source` (`container` or `override`). |
+| `PUT /v1/environment/JIRA_TOKEN` with `{"value":"…"}` | Creates or replaces the value. Returns 204 after saving. |
+| `DELETE /v1/environment/JIRA_TOKEN` | Removes the override and restores the container value if present. Returns 204 even if no override existed. |
 
-Per il primo token sulla VM, il comando seguente usa la variabile locale già esportata e invia il JSON su stdin:
+To set the first token on the VM, export it locally and send the JSON request body through stdin.
 
 ```sh
 node -e 'const value = process.env.JIRA_TOKEN; if (!value) process.exit(1); process.stdout.write(JSON.stringify({value}))' |
   curl --fail-with-body -X PUT -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$base/v1/environment/JIRA_TOKEN"
 ```
 
-`LRP_SECRETS_KEY` è la chiave di cifratura del deployment (32 byte casuali in formato esadecimale). Conservarla separatamente dal volume e riutilizzarla dopo un riavvio. Serve per salvare gli override e i pacchetti con valori letterali. I runner già configurati possono aggiungerla una volta al deployment. Il server supporta i riferimenti a variabili Docker anche senza questa chiave. In `/v1/info`, `missionEnvironment` e `secretStorage` sotto `capabilities` dichiarano rispettivamente il supporto a `env` e alla conservazione dei segreti. Un'operazione che richiede la chiave assente riceve 503.
+`LRP_SECRETS_KEY` is the deployment encryption key (32 random bytes, hex-encoded). Store it separately from the volume and reuse it after restarts. Set it to store API overrides and packages containing literal secret values. You can add it to an existing deployment. References to Docker variables also work without the key. In `/v1/info`, the `missionEnvironment` and `secretStorage` capabilities indicate support for `env` and secret storage respectively. Operations that need a missing key return 503.
 
-All'ammissione di ogni run il runner fissa i valori correnti. Un riferimento mancante restituisce 409 `missing_variable` per un avvio manuale o una pubblicazione immediata. Cron e avvio a data saltano l'occorrenza e indicano il nome mancante in `last_skipped`. Una pubblicazione manuale, cron o a data può quindi precedere la configurazione via API. Nel dettaglio missione i riferimenti restano leggibili e i letterali appaiono come `null`. Il client deve proteggere il proprio ZIP originale. Nel runner i pacchetti con letterali e gli override sono cifrati con AES-256-GCM. I valori dichiarati sono destinati agli script fidati del run. Se testo, dati o allegati contengono accidentalmente il valore esatto, il runner scarta la consegna e registra un fallimento. Le copie trasformate o scritte da uno script nel workspace o su sistemi esterni restano responsabilità della missione.
+The runner snapshots the current values when it admits each run. For a manual start or immediate publication, an unresolved reference returns 409 `missing_variable`. For cron and one-time schedules, the runner skips the occurrence and reports the missing name in `last_skipped`. You can publish missions in those three modes before setting their variables. Mission details preserve references and display literal values as `null`. Protect the original client ZIP. The runner uses AES-256-GCM to encrypt API overrides and packages with literal secrets. Values are intended for trusted mission scripts. If the exact value appears in result text, data or attachments, the runner discards the delivery and records a failure. The mission is responsible for transformed values or copies a script writes to the workspace or external systems.
 
-### Telegram per le missioni
+### Telegram for missions
 
-Il runner dichiara `telegram` in `capabilities.outboundChannels`. Una missione può includere le chat nel manifest e selezionare altre destinazioni da un catalogo opzionale. Questo estratto usa una chat privata locale e un gruppo registrato nel catalogo.
+The runner advertises `telegram` in `capabilities.outboundChannels`. A manifest can define its own chat destinations and select additional ones from the runner's optional catalog. This example uses a private chat defined in the mission and a catalog group.
 
 ```json
 {
@@ -274,116 +271,116 @@ Il runner dichiara `telegram` in `capabilities.outboundChannels`. Una missione p
       "type": "telegram",
       "token": "$TELEGRAM_TOKEN",
       "destinations": {
-        "personale": { "name": "Claudio", "chat_id": "12345678" }
+        "personal": { "name": "Claudio", "chat_id": "12345678" }
       }
     }
   },
-  "allowed_destinations": ["gruppo-supporto"]
+  "allowed_destinations": ["support-group"]
 }
 ```
 
-Con il solo campo `channels` puoi pubblicare anche su un catalogo vuoto. Al posto di `$TELEGRAM_TOKEN` puoi inserire il token direttamente nello ZIP. In questo caso il runner richiede `LRP_SECRETS_KEY`, cifra il pacchetto e restituisce `null` al posto del token nelle API di lettura. Per un riferimento valgono le regole di `$NOME` descritte sopra. Il token del canale serve al servizio Telegram del runner e non occorre dichiararlo in `env` per l’agente.
+A mission that declares only `channels` can be published with an empty catalog. You can put a literal bot token in the ZIP in place of `$TELEGRAM_TOKEN`. The runner then requires `LRP_SECRETS_KEY`, encrypts the package and returns `null` for the token in read responses. References follow the `$NAME` rules above. The runner's Telegram service uses the channel token. The agent does not need it in `env`.
 
-Per registrare il gruppo dell’esempio configura una volta il bot e la destinazione con le API autenticate. Sostituisci i numeri di esempio con gli ID delle tue chat. Il gruppo deve consentire al bot di scrivere e per una chat privata il destinatario deve aver già avviato il bot. [Bot Telegram](https://core.telegram.org/bots)
+Register the example group's bot and destination once through the authenticated API. Substitute your own chat IDs for the sample numbers. The bot needs posting permission in the group. A private recipient must have started the bot first. [Telegram bots](https://core.telegram.org/bots)
 
 ```sh
 curl --fail-with-body -H "$auth" --json '{"id":"bot-team","type":"telegram","token":"$TELEGRAM_TOKEN"}' "$base/v1/channels"
-curl --fail-with-body -H "$auth" --json '{"id":"gruppo-supporto","name":"Team supporto","channel_id":"bot-team","chat_id":"-1001234567890"}' "$base/v1/destinations"
+curl --fail-with-body -H "$auth" --json '{"id":"support-group","name":"Support team","channel_id":"bot-team","chat_id":"-1001234567890"}' "$base/v1/destinations"
 ```
 
-`GET /v1/channels` e `GET /v1/destinations` elencano le voci con `limit` e `offset`. `PATCH /v1/channels/{id}` aggiorna nome, abilitazione o token. `PATCH /v1/destinations/{id}` aggiorna nome o abilitazione. Per assegnare una chat diversa crea una nuova destinazione. Il runner verifica le voci di catalogo alla pubblicazione e ricontrolla l’abilitazione della destinazione e del bot a ogni invio. Le modifiche al catalogo sono persistenti e si applicano a caldo. Per esempio:
+List catalog entries with `GET /v1/channels` and `GET /v1/destinations`, using `limit` and `offset`. Use `PATCH /v1/channels/{id}` to change a name, enabled state or token, and `PATCH /v1/destinations/{id}` to change a name or enabled state. Create a new destination to assign a different chat. The runner validates catalog entries at publication and checks that both the destination and bot are enabled before every send. Catalog changes persist and take effect immediately. For example, disable a destination with the following request.
 
 ```sh
-curl --fail-with-body -X PATCH -H "$auth" --json '{"enabled":false}' "$base/v1/destinations/gruppo-supporto"
+curl --fail-with-body -X PATCH -H "$auth" --json '{"enabled":false}' "$base/v1/destinations/support-group"
 ```
 
-Durante il run Antigravity riceve il tool MCP `invia_messaggio(destinazione, testo)`, con gli ID autorizzati per quella versione. Nel prompt della missione puoi scrivere «Manda una sintesi a personale». Il runner inoltra testo semplice (fino a 4096 caratteri) con `sendMessage`. Se Telegram non conferma l’invio, il tool segnala l’esito incerto. Il runner effettua un solo tentativo per chiamata. L’autorizzazione MCP è temporanea e limitata al run. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage) · [MCP in Antigravity](https://antigravity.google/docs/mcp)
+During a run, Antigravity receives the MCP tool `invia_messaggio(destinazione, testo)` with the destination IDs authorized for that version. A mission can ask, “Send a summary to personal.” The runner calls `sendMessage` with up to 4,096 characters of plain text. It makes one attempt per tool call and reports an uncertain outcome if Telegram does not confirm delivery. MCP authorization is temporary and scoped to the run. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage) · [MCP in Antigravity](https://antigravity.google/docs/mcp)
 
-Per verificare entrambi i percorsi con Antigravity autenticato, dopo la build esegui `node test/live-telegram.mjs <modello-flash>`. Il test usa un run del modello e registra le due consegne in memoria.
+To test both paths with an authenticated Antigravity CLI, build the runner and execute `node test/live-telegram.mjs <flash-model-id>`. The test uses one model run and records both deliveries in memory.
 
-### Calendario
+### Scheduling
 
-Il manifest richiede `"format_version": "1.0"`. Se il campo manca o ha un valore diverso, il runner rifiuta la pubblicazione con HTTP 422. `GET /v1/info` dichiara `protocolVersion: "1.0"`, `capabilities.startModes` e `capabilities.workspaceModes`.
+The manifest requires `"format_version": "1.0"`. If the field is missing or contains another value, publication returns HTTP 422. `GET /v1/info` reports `protocolVersion: "1.0"`, `capabilities.startModes` and `capabilities.workspaceModes`.
 
-Al riavvio, il runner sospende le missioni già installate con un formato non supportato. I risultati precedenti restano disponibili secondo le normali regole di ritiro. Per riprendere le esecuzioni, pubblicare un pacchetto v1 con un numero di versione della missione superiore.
+On restart, the runner suspends installed missions with an unsupported format. Existing results remain available for collection. To resume execution, publish a v1 package with a higher mission version.
 
-| Modalità | Valore di `schedule` | Comportamento |
+| Mode | `schedule` value | Behavior |
 | --- | --- | --- |
-| Manuale | `null` o campo omesso | La missione può restare installata per sempre o essere avviata via API. |
-| Cron | `{"cron":"0 9 * * *","timezone":"Europe/Rome"}` | Avvio ricorrente nel fuso della missione. |
-| A data | `{"at":"2026-12-01T09:00:00+01:00"}` | Un avvio all’istante indicato. Le scadenze già trascorse alla pubblicazione o perse durante il fermo vengono registrate e consumate. |
-| Immediata | `{"immediate":true}` | Una versione abilitata viene installata e riceve un unico `run_id` nella stessa transazione. Il retry dello ZIP restituisce la stessa ricevuta. A capacità esaurita o per missione già occupata la pubblicazione restituisce 409 ed è ritentabile. |
+| Manual | `null` or omitted | The mission can remain installed indefinitely or start via the API. |
+| Cron | `{"cron":"0 9 * * *","timezone":"Europe/Rome"}` | Runs on a recurring schedule in the mission's time zone. |
+| One-time | `{"at":"2026-12-01T09:00:00+01:00"}` | Runs once at the specified time. The runner records a missed occurrence if the time has already passed at publication or falls during downtime. |
+| Immediate | `{"immediate":true}` | Installs the enabled version and assigns one `run_id` in the same transaction. Resending the ZIP returns the same receipt. If the runner is at capacity or the mission is active, publication returns 409 and can be retried. |
 
-L’avvio manuale è disponibile per tutte le modalità su una missione abilitata. Per avviare immediatamente una nuova versione si usa la pubblicazione. Un `PATCH` può abilitare o sospendere la missione oppure impostare un calendario manuale, cron o a data.
+Any enabled mission can start manually regardless of schedule. To run a new version immediately, publish it with an immediate schedule. A `PATCH` can enable or suspend a mission or set a manual, cron or one-time schedule.
 
-Il campo `workspace` ammette `temporary` (default) e `persistent`. Ogni run parte con `package/` ricostruita dallo ZIP, `tmp/` e `output/` ripulite e senza il `result.json` del run precedente. L’adattatore aggiorna il suo file agente e comunica queste convenzioni nel prompt. In modalità persistente il resto del progetto, ad esempio `scripts/sync.py` e `data/jira.sqlite`, rimane disponibile per la stessa missione dopo riavvio o ripubblicazione. I progetti sono separati per identificativo sotto `/data/missions/<sha256 del mission_id>/`. La rimozione della missione lascia i file del progetto sul volume. Un run temporaneo usa una cartella separata che viene rimossa alla conclusione.
+The `workspace` field accepts `temporary` (default) or `persistent`. At each run the runner rebuilds `package/` from the ZIP, empties `tmp/` and `output/`, and removes the previous root `result.json`. The adapter refreshes its agent file and explains these conventions in the prompt. In persistent mode, other project files, such as `scripts/sync.py` and `data/jira.sqlite`, remain available to the same mission after restart or republication. Each mission has a directory under `/data/missions/<SHA-256 of mission_id>/`. Removing the mission leaves its project files on the volume. Temporary workspaces use separate directories that the runner removes after execution.
 
-`GET /v1/health` riporta ad esempio `{"status":"degraded","harness":{"type":"antigravity","status":"login_required"}}`. Lo stato dell’harness distingue `ready`, `login_required` (segnale esplicito della CLI), `unavailable` (problema operativo) e `unknown` (diagnosi inconclusiva). Il token LRP continua a proteggere l’endpoint. Il ritiro di risultati già pronti funziona anche durante un problema dell’harness.
+For example, `GET /v1/health` can return `{"status":"degraded","harness":{"type":"antigravity","status":"login_required"}}`. The harness reports `ready`, `login_required` (an explicit CLI signal), `unavailable` (an operational problem) or `unknown` (inconclusive diagnostics). Clients can still collect completed results while the harness is unavailable.
 
-### Trigger API
+### API triggers
 
-Il trigger si abilita su una missione già pubblicata ed è indipendente da `schedule`. Il runner annuncia `api_trigger` in `capabilities.startModes`. Con il token dell’istanza, `POST /v1/missions/{id}/trigger-token` genera una credenziale per quella sola missione e restituisce `{"token":"…"}`. Una nuova emissione sostituisce la credenziale precedente. `DELETE` sullo stesso percorso la revoca. La rotazione e la revoca conservano gli eventi già accettati.
+Enable an API trigger on an installed mission, independently of its schedule. The runner advertises `api_trigger` in `capabilities.startModes`. With the instance bearer, `POST /v1/missions/{id}/trigger-token` issues a credential for that mission alone and returns `{"token":"…"}`. Issuing another token replaces the previous one. `DELETE` on the same path revokes it. Rotation and revocation preserve accepted events.
 
-Il sistema esterno invia un oggetto JSON di massimo 1 MiB, con un `event_id` stabile per missione e un `payload` JSON facoltativo. Nell’esempio `base` è l’URL del runner e `TRIGGER_TOKEN` è la credenziale della missione.
+The external caller sends a JSON object up to 1 MiB with a stable `event_id` per mission and an optional JSON `payload`. In the example, `base` is the runner URL and `TRIGGER_TOKEN` is the mission credential.
 
 ```sh
 curl --fail-with-body -H "Authorization: Bearer $TRIGGER_TOKEN" \
-  --json '{"event_id":"ticket-4821-aperto","payload":{"ticket_id":"HIS-4821"}}' \
+  --json '{"event_id":"ticket-4821-opened","payload":{"ticket_id":"HIS-4821"}}' \
   "$base/v1/missions/triage/trigger"
 
 curl --fail-with-body -H "Authorization: Bearer $TRIGGER_TOKEN" \
   --json '{"event_id":"sync-2026-11-27"}' "$base/v1/missions/triage/trigger"
 ```
 
-Il runner salva evento, versione del pacchetto e run in una transazione SQLite, poi risponde HTTP 202 con `event_id` e `run_id`. Un retry con lo stesso evento restituisce lo stesso run anche dopo un riavvio o l’ACK. Cambiare i dati mantenendo lo stesso ID restituisce 409 `event_conflict`. L’ordine dei campi di un oggetto è irrilevante. Un payload omesso è distinto da `null`.
+The runner saves the event, package version and run in one SQLite transaction and returns HTTP 202 with `event_id` and `run_id`. Retrying the same event returns the same run even after restart or acknowledgement. Reusing its ID with different data returns 409 `event_conflict`. Object key order is immaterial. An omitted payload is distinct from `null`.
 
-Ogni evento ha un run proprio. Quando la missione o il runner sono occupati, il run resta `queued`. Il runner avvia il primo evento eseguibile in ordine di ricezione, rispettando la capacità globale e un solo run attivo per missione. Il pacchetto è quello in vigore all’accettazione. I riferimenti alle variabili vengono risolti all’avvio effettivo. L’harness trova l’evento in `tmp/event.json`, con lo stesso formato della richiesta. La cronologia e la Outbox riportano `origin: "api_trigger"`, `event_id` e `accepted_at`. Durante l’attesa `started_at` è `null`. Con il token dell’istanza si consulta `GET /v1/runs/{run_id}`. I risultati conclusi seguono il normale ciclo Outbox e ACK.
+Each event gets its own run. If the mission or runner is busy, the run stays `queued`. The runner starts the earliest eligible event in arrival order, respecting the global concurrency limit and allowing one active run per mission. The package version is fixed at acceptance. Environment references resolve at execution time. The harness finds the event in `tmp/event.json` in the same format as the request. Run history and the Outbox include `origin: "api_trigger"`, `event_id` and `accepted_at`. While queued, `started_at` is `null`. Use the instance bearer to read `GET /v1/runs/{run_id}`. Completed results follow the usual Outbox and ACK flow.
 
-La sospensione della missione rifiuta i nuovi eventi con 409 `suspended` e mette in pausa quelli in attesa fino alla riabilitazione. La rimozione revoca il token e conclude come `interrupted` i run ancora in coda. Dopo un riavvio ripartono i run in coda delle missioni abilitate. Quelli che erano già in esecuzione seguono la normale regola di interruzione.
+Suspending a mission rejects new events with 409 `suspended` and pauses queued ones until the mission is enabled. Removing the mission revokes its token and marks queued runs `interrupted`. After a restart, queued runs resume for enabled missions. Runs already executing at shutdown follow the usual interruption rule.
 
-## Comportamento del runner
+## Runner behavior
 
-| Operazione | Comportamento della prima implementazione |
+| Operation | Behavior |
 | --- | --- |
-| Pubblicazione | `POST /v1/missions` installa la prima versione. `PUT /v1/missions/{id}` installa una versione successiva. La stessa versione con gli stessi byte conferma l’installazione, con byte diversi restituisce 409. |
-| Calendario | Cron a cinque campi e fuso IANA. Il runner salta le scadenze perse durante un fermo e quelle che coincidono con un run già attivo. `last_skipped` riporta il motivo più recente. Il cambio dell’ora segue Croner nel fuso della missione. |
-| Capacità | `MAX_CONCURRENT_RUNS` vale 1 di default. A capacità esaurita un avvio manuale riceve 409 e una scadenza viene saltata. Una missione ha al massimo un run attivo anche tra versioni diverse. |
-| Avvio | `POST /v1/missions/{id}/run` usa un `request_id` generato dal client. `GET /v1/missions/{id}/requests/{request_id}` recupera l’esito di una richiesta già accettata. Un client offline può verificare l’esito alla riconnessione senza accodare un nuovo comando. |
-| Modifiche operative | `PATCH` modifica abilitazione o calendario. Una nuova versione applica i valori del suo manifest. Una missione sospesa rifiuta nuovi avvii. `DELETE` rimuove la missione dalla pianificazione e lascia terminare il run in corso. |
-| Ripartenza | Un run ancora attivo al riavvio del runner diventa `interrupted` e compare in Outbox. L’associazione tra richiesta manuale e run sopravvive al riavvio. |
-| Consegna | `GET /v1/outbox` restituisce i risultati in attesa. Tutti i client autorizzati vedono la stessa Outbox. L’ACK è idempotente e libera i byte degli allegati per tutti i client. Il risultato resta in cronologia. |
-| Liste e limiti | Le liste rispondono con `items` e accettano `limit` (1–100) e `offset`. Limiti per missione: ZIP 16 MiB, contenuto espanso 32 MiB. Limiti per run: 128 allegati per complessivi 8 MiB e 1 MiB per `result.json`. |
+| Publication | `POST /v1/missions` installs the initial version. `PUT /v1/missions/{id}` installs a later version. Repeating the same version with identical bytes confirms installation. Different bytes return 409. |
+| Schedule | Five-field cron and IANA time zones. The runner skips occurrences missed during downtime or while the mission is already running. `last_skipped` records the latest reason. Croner handles daylight-saving transitions in the mission's time zone. |
+| Capacity | `MAX_CONCURRENT_RUNS` defaults to 1. At capacity, manual starts return 409 and scheduled occurrences are skipped. A mission can have only one active run across all its versions. |
+| Start | `POST /v1/missions/{id}/run` accepts a client-generated `request_id`. `GET /v1/missions/{id}/requests/{request_id}` recovers an accepted request. A client can reconnect and check the outcome without queuing another command. |
+| Operational changes | `PATCH` changes the enabled state or schedule. A new version applies its manifest values. Suspended missions reject new starts. `DELETE` removes the mission from scheduling and allows its active run to finish. |
+| Restart | Any run still active at restart becomes `interrupted` and appears in the Outbox. The association between a manual request and its run survives restart. |
+| Delivery | `GET /v1/outbox` returns results awaiting collection. Authorized clients share the same Outbox. ACK is idempotent and releases attachment bytes for every client. The result remains in run history. |
+| Lists and limits | Lists return `items` and accept `limit` (1–100) and `offset`. Each mission can contain a 16 MiB ZIP with 32 MiB of expanded content. Each run can return up to 128 attachments totalling 8 MiB and a 1 MiB `result.json`. |
 
-## Adattatore Antigravity
+## Antigravity adapter
 
-`GET /v1/parameters` espone in `parameters.model.options` tutti gli identificativi restituiti da `agy models`, nello stesso ordine. Il primo è il default proposto al client. Per limitare i modelli che una missione può scegliere, impostare ad esempio `AGY_MODELS=gemini-3.8-flash-low,claude-sonnet-4-6` nell’ambiente del runner. Una variabile assente o vuota abilita l’intero catalogo. Se il filtro non corrisponde ad alcun modello dell’account, l’endpoint restituisce HTTP 503 con `models_unavailable`. Il client specifica `model` nella missione e può impostare `timeout_seconds` da 1 a 3600 (default 600).
+`GET /v1/parameters` exposes all IDs from `agy models` in `parameters.model.options`, preserving their order. The first is the client default. To restrict mission choices, set a filter such as `AGY_MODELS=gemini-3.8-flash-low,claude-sonnet-4-6` in the runner environment. An unset or empty filter enables the whole catalog. If no models on the account match, the endpoint returns HTTP 503 with `models_unavailable`. Each mission specifies a `model` and can set `timeout_seconds` from 1 to 3600 (default 600).
 
-`GET /v1/usage/limits` legge le quote dell’account autenticato tramite il comando incorporato `agy --print /usage --output-format json`. Ogni elemento di `limits` rappresenta un gruppo di modelli che condivide le stesse finestre. `group` è il nome fornito dalla CLI. `scope_id` identifica il gruppo su quel runner. Due runner collegati allo stesso abbonamento possono consumare la stessa quota. Il filtro `AGY_MODELS` riguarda la scelta dei modelli da eseguire e lascia visibili tutti i gruppi di quota.
+`GET /v1/usage/limits` reads the signed-in account's quotas using the built-in `agy --print /usage --output-format json` command. Each entry in `limits` represents a model group sharing the same quota windows. `group` is the CLI's group name and `scope_id` identifies it on that runner. Two runners on the same subscription may draw on the same quota. `AGY_MODELS` filters execution choices. All quota groups remain visible.
 
-Ogni finestra riporta l’`id` del provider e, se disponibili, `duration_minutes`, `remaining_percent` (da 0 a 100) e `resets_at`. Le letture sono riutilizzate per un massimo di 60 secondi e `observed_at` conserva l’istante dell’osservazione. Se la CLI fallisce o restituisce dati illeggibili, l’endpoint risponde HTTP 503 con `limits_unavailable` e ritenta alla richiesta successiva.
+Each window includes the provider's `id` and, when available, `duration_minutes`, `remaining_percent` (0–100) and `resets_at`. The runner caches reads for up to 60 seconds. `observed_at` records the observation time. A failed CLI command or unreadable output returns HTTP 503 with `limits_unavailable`. The next request retries.
 
-L’operatore sceglie l’isolamento dell’intera istanza con `AGY_SANDBOX_MODE`. La modalità effettiva è visibile in `GET /v1/info` nel campo `harness.sandbox`. I campi del manifest e le variabili gestite via API non possono cambiarla.
+Set `AGY_SANDBOX_MODE` to choose isolation for the instance. `GET /v1/info` reports the effective mode under `harness.sandbox`. Only deployment configuration can set the mode.
 
-| Valore | Comportamento |
+| Value | Behavior |
 | --- | --- |
-| `container` | Predefinito nell’immagine Antigravity e in Compose. Il confine di isolamento è il container. La CLI avvia senza conferme gli script con `python3`, `node`, `sh` o `bash`, seguiti dal percorso `package/…` o `scripts/…` relativo alla radice del workspace. |
-| `antigravity` | Predefinito per l’eseguibile avviato fuori dall’immagine. La CLI usa la propria sandbox per il terminale. In Linux questa modalità richiede un runtime che supporti i namespace utente non privilegiati. |
+| `container` | Default in the Antigravity image and Compose. Docker provides the isolation boundary. The CLI can run a script without interactive approval using `python3`, `node`, `sh` or `bash` followed by a workspace-relative path under `package/` or `scripts/`. |
+| `antigravity` | Default for the adapter outside the container. The CLI uses its own terminal sandbox. On Linux, the runtime must support unprivileged user namespaces. |
 
-Nella modalità Docker, un cron può avviare ad esempio `python3 package/sync_jira.py` con l’utente `node`. Lo script riceve le variabili della missione e raggiunge Jira attraverso la rete del container. Il profilo Docker ordinario è sufficiente. Assegnare un volume e un’istanza distinti a gruppi con livelli di fiducia diversi: gli script condividono l’utente Linux del runner e possono accedere a quanto quell’utente può leggere o scrivere, incluso `/data`. Le regole della CLI approvano invocazioni di script per percorso; chi può ripubblicare uno script può modificarne il comportamento.
+In Docker mode, for example, a cron mission can run `python3 package/sync_jira.py` as the `node` user. The script receives mission variables and can reach Jira over the container network. The standard Docker profile is sufficient. Give each trust group its own instance and volume. Scripts share the runner's Linux user and can access files it can read or write, including `/data`. The CLI approves script invocations by path, so anyone who can republish a script controls what it does.
 
-Per cambiare modalità impostare `AGY_SANDBOX_MODE=antigravity` (o `container`) nel file di ambiente Compose e ricreare il servizio con `docker compose up -d`. Le missioni già pubblicate acquisiscono la nuova modalità dal run successivo. [Permessi della CLI](https://antigravity.google/docs/cli-permissions)
+To change the mode, set `AGY_SANDBOX_MODE=antigravity` or `container` in the Compose environment file and recreate the service with `docker compose up -d`. Installed missions use the new mode on their next run. [CLI permissions](https://antigravity.google/docs/cli-permissions)
 
-Per verificare un’istanza Compose di prova già autenticata, compilare il progetto e dalla sua cartella eseguire `node --env-file=.env test/compose-cron.mjs http://127.0.0.1:4100`, adattando la porta. Il test usa un modello disponibile e richiede `LRP_SECRETS_KEY` sul runner. Pubblica una missione con cron e un valore sintetico, verifica l’hash prodotto da Python al primo minuto utile, poi conferma il ritiro e rimuove missione e variabile.
+To check an authenticated test instance, build the project and run `node --env-file=.env test/compose-cron.mjs http://127.0.0.1:4100` from its directory, adjusting the port. The test needs an available model and `LRP_SECRETS_KEY` on the runner. It publishes a cron mission with a synthetic value, verifies the hash produced by Python at the next eligible minute, acknowledges receipt and removes the mission and variable.
 
-La risposta finale dell’harness alimenta `text`. I file in `output/` diventano allegati e `result.json` alla radice del run alimenta `data`. Il runner registra i contatori di consumo che la CLI comunica per quel run. L’adattatore dichiara `runUsage: true` per questi contatori e `accountLimits: true` per le quote dell’abbonamento.
+The harness's final reply becomes `text`. Files in `output/` become attachments, and `result.json` in the workspace root becomes `data`. The runner records any token counters the CLI reports for that run. The adapter advertises `runUsage: true` for those counters and `accountLimits: true` for subscription quotas.
 
-## Sviluppo e test
+## Development and testing
 
-Per provare una modifica al runner, ripeti la [build locale di Antigravity](#build-locale-di-antigravity). Dalla radice del repository puoi eseguire la suite di test con npm.
+To try a runner change, repeat the [local Antigravity build](#build-the-antigravity-image-locally). Run the test suite from the repository root with npm.
 
 ```sh
 npm ci
 npm test
 ```
 
-I test automatici usano l’API LRP, un processo CLI locale simulato e database temporanei. Per provare esplicitamente l’intero ciclo con un account Google già autenticato sulla macchina, eseguire `npm run build` e poi `node test/live-smoke.mjs ID_MODELLO_FLASH`. Questa prova usa una missione sintetica, verifica il contenuto dell’allegato fino all’ACK e consuma un run dell’account.
+The automated tests use the LRP API, a simulated local CLI process and temporary databases. To try the complete flow using a Google account already signed in on the machine, run `npm run build` and then `node test/live-smoke.mjs FLASH_MODEL_ID`. This uses a synthetic mission, checks the attachment through ACK and consumes one run on the account.

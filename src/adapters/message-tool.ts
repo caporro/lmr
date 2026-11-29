@@ -29,14 +29,14 @@ export function messageTool(messages: SendTool): RunTool {
       const destinations = messages.destinations();
       return {
         name,
-        description: "Invia un messaggio Telegram a una destinazione della missione.",
+        description: "Send a Telegram message to a destination authorized for this mission.",
         inputSchema: {
           type: "object",
           additionalProperties: false,
           required: ["destinazione", "testo"],
           properties: {
             destinazione: { type: "string", enum: destinations.map(d => d.id), description: JSON.stringify(destinations) },
-            testo: { type: "string", description: "Testo del messaggio (fino a 4096 caratteri)" },
+            testo: { type: "string", description: "Message text (up to 4,096 characters)" },
           },
         },
       };
@@ -45,7 +45,7 @@ export function messageTool(messages: SendTool): RunTool {
       const input = argumentsSchema.safeParse(args);
       if (!input.success) throw new Problem(422, "invalid_arguments", "Unknown tool or invalid arguments");
       await messages.send(input.data.destinazione, input.data.testo, active);
-      return "Messaggio inviato";
+      return "Message sent";
     },
   };
 }
@@ -82,7 +82,7 @@ export async function openRunTools(tools: RunTool[], signal: AbortSignal, bodyLi
       } catch (error) {
         return { isError: true, content: [{ type: "text", text:
           error instanceof Problem ? error.message :
-          params.name === name ? "Invio non confermato" : "Tool failed: check the workspace path and arguments",
+          params.name === name ? "Delivery unconfirmed" : "Tool failed: check the workspace path and arguments",
         }] };
       }
     });

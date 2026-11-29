@@ -1,18 +1,12 @@
-# Runner Codex con accesso ChatGPT
+# Codex runner with ChatGPT sign-in
 
-Il target Docker `codex` usa lo stesso server LRP, scheduler, archivio SQLite e Outbox
-del runner Antigravity. L'adattatore implementa `Harness`; non cambia il formato dei
-pacchetti o il protocollo HTTP. La versione LRP resta `1.0`.
+The `codex` Docker target uses the same LRP server, scheduler, SQLite store and Outbox as the Antigravity runner. Its adapter implements `Harness` and accepts the same packages and HTTP requests under LRP `1.0`. The Antigravity target and its startup command remain available.
 
-Codex CLI è fissato a `0.171.0`; la base Node 26 è fissata al digest già usato dal
-progetto. Il target Antigravity e il suo comando di avvio restano disponibili.
-Non è necessaria una chiave API OpenAI. Questo adattatore richiede esplicitamente
-un account ChatGPT: `account/read` verifica il tipo e ogni invocazione forza
-`forced_login_method="chatgpt"`. I limiti del piano continuano ad applicarsi.
+The image pins Codex CLI to `0.171.0` and uses the project's pinned Node 26 base image. This adapter authenticates with a ChatGPT account. It checks the account type with `account/read` and sets `forced_login_method="chatgpt"` for every invocation. An OpenAI API key is unnecessary. The account's plan limits apply.
 
-## Preparazione e primo accesso
+## Setup and first sign-in
 
-Sulla macchina Linux con Docker e Compose:
+On a Linux machine with Docker and Compose, run the following from the repository root.
 
 ```sh
 docker build --target codex -t lm-runner:codex .
@@ -31,154 +25,80 @@ docker compose -f compose.codex.yaml -p lm-codex1 up -d
 docker compose -f compose.codex.yaml -p lm-codex1 exec runner codex login --device-auth
 ```
 
-I file dei segreti devono essere leggibili dall'UID 1000 del container. Su un host
-in cui l'utente che li ha creati ha un altro UID, assegnare esplicitamente la proprietà
-appropriata mantenendo permessi privati. Non inserire i file nel repository.
+The container's UID 1000 must be able to read the secret files. If the user who created them on the host has a different UID, assign the appropriate ownership while keeping the files private. Keep them out of version control.
 
-Il login avviene una volta dal browser dell'utente. Il codice dispositivo richiede
-che il workspace consenta questa modalità. Se è disabilitata, usare un altro flusso
-di autenticazione consentito dal proprio amministratore, descritto nella
-[documentazione ufficiale](https://developers.openai.com/codex/auth/#login-on-headless-devices).
-Una cache di login ChatGPT ottenuta lecitamente su una macchina con browser può
-essere importata in un runner fidato tramite stdin, senza stamparne il contenuto:
+Complete the one-time sign-in in your browser. The ChatGPT workspace must allow device-code sign-in. If it is disabled, use an authentication flow that your administrator allows. [Codex authentication](https://developers.openai.com/codex/auth/#login-on-headless-devices)
+
+If you already have an authorized ChatGPT login on a machine with a browser, you can import its cache into a trusted runner over stdin without printing the credentials.
 
 ```sh
-cat /percorso/privato/auth.json |
+cat /private/path/to/auth.json |
   docker compose -f compose.codex.yaml -p lm-codex1 exec -T runner sh -c 'umask 077; cat > "$CODEX_HOME/auth.json"'
 docker compose -f compose.codex.yaml -p lm-codex1 exec runner codex login status
 ```
 
-L'importazione è per un'istanza dedicata: conservare il profilo aggiornato su quel
-volume, senza risincronizzare continuamente cache da altri client. `auth.json`
-contiene credenziali e va protetto come una password.
+Import into a dedicated instance and let it maintain its own profile on the volume. Repeatedly synchronizing caches from other clients can overwrite the updated profile. Protect `auth.json` like a password.
 
-Il volume `runner-data` conserva `/data/runner` (database e Outbox), `/data/missions`
-(progetti persistenti) e `/data/codex` (profilo ChatGPT). La chiave AES dei secret LRP
-è montata separatamente dal volume. Conservare la stessa identità, chiave e volume
-durante gli aggiornamenti. Un database proveniente da un'altra implementazione LRP
-non va copiato sopra questo schema.
+The `runner-data` volume holds `/data/runner` (database and Outbox), `/data/missions` (persistent projects) and `/data/codex` (ChatGPT profile). Compose mounts the LRP encryption key separately. Keep the same instance identity, key and volume across upgrades. Databases from other LRP implementations may have a different schema and must not overwrite this one.
 
-## Servizio sempre in ascolto
+## Running the service
 
-Compose usa `restart: unless-stopped`, init per i processi figli e 30 secondi per lo
-spegnimento ordinato. Il server resta attivo fra le missioni; ogni esecuzione avvia
-un processo Codex non interattivo con un timeout finito. Non occorre tenere aperti
-il client o una sessione SSH dopo la conferma di pubblicazione.
+Compose configures `restart: unless-stopped`, an init process for child processes and a 30-second shutdown grace period. The server keeps listening between missions. Each run starts a noninteractive Codex process with a timeout. Once publication is confirmed, you can close the client or disconnect SSH.
 
-Il controllo Docker verifica l'API autenticata `/v1/info`, senza consumare un run
-del modello. È un controllo di vitalità del servizio. La disponibilità dell'harness
-si legge separatamente in `/v1/health`: `ready`, `login_required`, `unavailable` o
-`unknown`. Anche con un problema dell'harness i risultati precedenti restano ritirabili.
-Docker riavvia un processo terminato, ma non rinnova un login revocato e non elimina
-i limiti del piano. La sola marcatura Docker `unhealthy` non provoca un riavvio.
+The Docker health check calls the authenticated `/v1/info` endpoint. It checks service liveness without consuming a model run. To check the harness, use `/v1/health`, which reports `ready`, `login_required`, `unavailable` or `unknown`. Completed results remain available during a harness outage. Docker restarts an exited process. An `unhealthy` status alone does not trigger a restart. A revoked login requires operator action, and plan limits still apply.
 
-La configurazione di esempio limita il runner a 768 MiB e una CPU, una sola esecuzione
-contemporanea, root filesystem in sola lettura e `/tmp` da 256 MiB. I log Docker ruotano.
-Il limite va dimensionato per le missioni reali: build o dataset più grandi possono
-richiedere più memoria e spazio. La Outbox conserva i file fino all'ACK; il client
-deve ritirarli e l'operatore deve controllare lo spazio del volume.
+The example allows one concurrent run, 768 MiB of memory, one CPU, a read-only root filesystem and a 256 MiB `/tmp`. Docker rotates the logs. Adjust resource limits for your missions. Large builds and datasets may need more space or memory. The Outbox keeps attachments until the client acknowledges receipt. Collect results and monitor free space on the volume.
 
-L'API è pubblicata solo su `127.0.0.1:4101` nell'esempio. Per accesso remoto usare
-un tunnel SSH oppure un proxy HTTPS autenticato. Non esporre direttamente in rete
-un endpoint HTTP con `TLS_PROXY=1`. Il token è richiesto anche per i download.
+The example binds the API to `127.0.0.1:4101`. For remote access, use an SSH tunnel or an authenticated HTTPS proxy. Keep the plain HTTP listener behind the proxy when using `TLS_PROXY=1`. Attachment downloads also require the instance token.
 
-## Parametri e missioni
+## Parameters and missions
 
-`/v1/parameters` legge `model/list` dall'App Server locale di Codex. Le opzioni
-provengono dal catalogo dell'account e vengono riutilizzate per massimo 60 secondi.
-`?model=...` aggiorna gli effort per il modello selezionato. `CODEX_MODELS`, separato
-da virgole, può limitare il catalogo a livello di deployment.
+`/v1/parameters` reads `model/list` from the local Codex App Server. The runner caches the account's model catalog for up to 60 seconds. Query with `?model=...` to get reasoning-effort options for a specific model. Set the comma-separated `CODEX_MODELS` deployment variable to restrict the list.
 
 ```json
 {
-  "model": "ID_RESTITUITO_DAL_RUNNER",
-  "reasoning_effort": "EFFORT_RESTITUITO_PER_QUEL_MODELLO",
+  "model": "MODEL_ID_FROM_RUNNER",
+  "reasoning_effort": "EFFORT_SUPPORTED_BY_MODEL",
   "timeout_seconds": 600
 }
 ```
 
-`model` è obbligatorio. `reasoning_effort` è facoltativo e validato contro il modello.
-`timeout_seconds` ammette 1–3600. Un pacchetto non può cambiare la modalità di sandbox,
-i permessi di esecuzione o le impostazioni amministrative del runner.
+`model` is required. `reasoning_effort` is optional and validated for the selected model. `timeout_seconds` accepts 1–3600. The deployment controls sandbox mode, execution permissions and administrative settings.
 
-Il runner accetta fino a 32 KiB (32.768 byte UTF-8) nel file indicato da `agent`.
-Se il file supera il limite, la pubblicazione risponde con HTTP 422 e il runner
-conserva l’eventuale versione già installata. A ogni run l’adattatore rigenera `AGENTS.override.md`
-nella radice del workspace con l’intero agente pubblicato. Comunica missione, skill,
-input e convenzioni LRP e avvia `codex exec` con approvazioni `never`, configurazione
-utente e regole ignorate, workspace esplicito ed esecuzione effimera. Il login resta
-nel profilo dedicato. I parametri del deployment vengono passati esplicitamente.
-I file `output/` e l'eventuale `result.json` sono raccolti dal core LMR come per gli
-altri harness. I workspace persistenti conservano gli altri file fra i run.
+The `agent` file may contain up to 32 KiB (32,768 UTF-8 bytes). If it exceeds that limit, publication returns HTTP 422 and preserves any installed version. On each run, the adapter regenerates `AGENTS.override.md` at the workspace root with the full published agent instructions. It supplies the mission, skills, inputs and LRP conventions and starts an ephemeral `codex exec` session with an explicit workspace and approvals set to `never`. It skips user configuration and rules, passes deployment settings explicitly and keeps the login in the dedicated profile. The LMR core collects files under `output/` and the optional root `result.json`. Persistent workspaces retain other project files between runs.
 
-## Isolamento, ambiente e tool
+## Isolation, environment and tools
 
-`CODEX_SANDBOX_MODE=container` è il default dell'immagine: Codex usa `danger-full-access`
-all'interno del confine Docker senza richiedere conferme umane. Fuori dal container
-l'adattatore usa `workspace-write` per default. Il pacchetto non può scegliere questa
-opzione. Non montare socket Docker o directory sensibili dell'host nel runner.
+The image defaults to `CODEX_SANDBOX_MODE=container`. In this mode Codex uses `danger-full-access` inside the Docker boundary and runs without interactive approval. Outside the container the adapter defaults to `workspace-write`. Only the operator can select the mode. Keep Docker sockets and sensitive host directories outside the runner's mounts.
 
-Sono missioni fidate: gli script condividono l'UID del server e possono accedere ai
-file leggibili da quell'utente, incluso `/data`. Il container non separa il filesystem
-dell'harness da quello del core. Usare istanze e volumi distinti per gruppi con fiducia
-diversa. Non dichiarare di avere isolamento forte fra missioni ostili nella stessa istanza.
+Run trusted missions on each instance. Scripts share the server's UID and can access files readable by that user, including `/data`. The harness and the core share a filesystem. Use separate instances and volumes for groups with different trust levels.
 
-L'ambiente dei processi Codex contiene una lista esplicita di variabili tecniche e le
-sole variabili dichiarate nella missione. Esclude token amministrativi LRP, chiavi di
-cifratura e chiavi API del deployment. Sulle istanze Codex il prefisso `CODEX_` è riservato sia come origine
-sia come destinazione delle variabili gestite tramite LRP.
+The Codex child process receives an explicit set of runtime variables and the variables declared by the mission. Its environment excludes LRP management tokens, encryption keys and deployment API keys. On Codex instances, LRP reserves the `CODEX_` prefix for both variable names and references.
 
-I canali Telegram del core sono accessibili tramite un server MCP loopback temporaneo
-per run. L'adattatore configura `invia_messaggio` con una credenziale effimera. Non
-trasmette a Codex token del bot o credenziali amministrative. Il core applica i permessi
-della missione e le revoche; il server MCP viene chiuso al termine del processo.
+Each run gets a temporary loopback MCP server for the core's Telegram channels. The adapter configures `invia_messaggio` with an ephemeral credential. The core holds the bot token and administrative credentials, checks mission permissions and revocations, and closes the MCP server when the process ends.
 
-## Consumi e diagnostica
+## Usage and diagnostics
 
-`runUsage` raccoglie i contatori JSONL `turn.completed`, inclusi token di input, output
-e input in cache. Ogni evento viene contato una volta. Non vengono inventati importi
-monetari per i run eseguiti con abbonamento. Una consegna fallita con contatori ha
-copertura parziale. I contatori assenti vengono omessi.
+`runUsage` collects counts from JSONL `turn.completed` events, including input, output and cached input tokens. The runner counts each event once. Subscription runs report token usage without a monetary amount. For a failed delivery with observed counters, coverage is partial. Missing counters are omitted.
 
-`accountLimits` traduce `account/rateLimits/read`, conservando le finestre e distinguendo
-un dato mancante da un residuo zero. Le letture vengono riutilizzate per massimo 60 secondi.
-Una quota può essere condivisa con gli altri client dello stesso account.
+`accountLimits` reads `account/rateLimits/read`, preserves the quota windows and distinguishes a missing value from zero remaining. The runner caches reads for up to 60 seconds. Other clients on the same account may draw from the same quota.
 
-Gli errori del processo sono sintetici. Il runner non salva stdout completo o stderr
-del modello, che possono contenere output di comandi e dati riservati. Timeout,
-spegnimento e output eccessivo terminano il gruppo di processi. Un run attivo dopo
-un arresto improvviso viene recuperato dal core come `interrupted` e consegnato in Outbox.
+The runner records short error messages. Full model stdout and stderr can contain command output and private data and are excluded from stored diagnostics. Timeouts, shutdown and excessive output terminate the process group. After an abrupt shutdown the core records any active run as `interrupted` and delivers it to the Outbox.
 
-## Test e limiti
+## Tests and limits
 
 ```sh
 npm ci
 npm test
-# Alternativa interamente in Docker, senza account provider:
+# Alternatively, run the suite in Docker without a provider account.
 docker build -f Dockerfile.test -t lm-runner:tests .
 docker run --rm --memory 768m --cpus 1 lm-runner:tests
 ```
 
-La fixture Codex simula App Server e CLI senza rete provider. Verifica discovery,
-effort, autenticazione, ambiente, Unicode frammentato fra chunk, contatori, timeout,
-errori, spegnimento, allegati e invio MCP. La suite include tutti i test originali
-Antigravity e del core. Il workflow PR compila e prova anche l'immagine Codex.
+The Codex fixture simulates both App Server and CLI without contacting the provider. It covers model discovery, effort, authentication, environment, Unicode split across chunks, counters, timeouts, errors, shutdown, attachments and MCP delivery. The suite includes the existing Antigravity and core tests. The pull request workflow also builds and smoke-tests the Codex image.
 
-La prova riportata nella PR originale su Linux amd64 con Docker e un login ChatGPT reale ha eseguito due run
-con `gpt-6.2-sol`: il primo avviato dal cron, il secondo manualmente. Uno script Python
-fidato ha incrementato un contatore SQLite da 1 a 2 nello stesso workspace persistente,
-ricevuto una variabile sintetica e prodotto allegati di testo e binari. Fra i run è
-stato riavviato il solo runner; il primo risultato e i suoi allegati erano ancora in
-Outbox. Il client ha verificato gli hash e salvato entrambi prima dell'ACK. Sono stati
-letti i consumi attribuiti ai run e le finestre reali dell'account. Non sono stati
-inviati messaggi Telegram reali: il percorso MCP è coperto dalla fixture.
+The original pull request reported two `gpt-6.2-sol` runs on Linux amd64 with Docker and a real ChatGPT login. The first was started by cron and the second manually. A trusted Python script incremented a SQLite counter from 1 to 2 in the same persistent workspace, received a synthetic variable and produced text and binary attachments. Between runs, the operator restarted the runner. The first result and its attachments were still in the Outbox. The client verified the hashes and saved both results before sending their ACKs. The test recorded per-run usage and the account's actual quota windows. The fixture covers Telegram delivery without sending real messages.
 
-Per una prova semplice su un account già autenticato usare `examples/make-mission.mjs`
-con un modello restituito da `/v1/parameters`, poi seguire pubblicazione, avvio e
-ritiro del README. Conservare lo ZIP originale per i retry. Le prove reali consumano
-la quota dell'account e vanno avviate deliberatamente, non in CI.
+To test a signed-in account, pass a model ID from `/v1/parameters` to `examples/make-mission.mjs` and follow the publication, execution and collection steps in the [README](../README.md#publish-and-run-a-mission). Keep the original ZIP for retries. Running against a live account consumes its quota. Run that test deliberately outside CI.
 
-Il workflow di pubblicazione sui tag Git di release comprende il target `codex` per Linux ARM64.
-Quando seleziona questo target genera i tag `ghcr.io/caporro/lmr:codex`,
-`ghcr.io/caporro/lmr:codex-<SHA>` e `ghcr.io/caporro/lmr:codex-<tag Git>`. Per usare l’immagine pubblicata, impostare
-`LMR_IMAGE` su uno di questi tag e avviare il servizio Compose con `--no-build --pull always`.
+The release-tag workflow includes the `codex` target for Linux ARM64. When selected, it publishes `ghcr.io/caporro/lmr:codex`, `ghcr.io/caporro/lmr:codex-<SHA>` and `ghcr.io/caporro/lmr:codex-<Git-tag>`. To use a published image, set `LMR_IMAGE` to the tag and start the Compose service with `--no-build --pull always`.

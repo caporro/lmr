@@ -58,7 +58,7 @@ if (args[0] === 'app-server') {
   }
   writeFileSync('output/report.csv', readFileSync('package/assets/data.csv'));
   writeFileSync('result.json', JSON.stringify({ rows: 1, variablePresent: process.env.TASK_TOKEN === 'synthetic-fixture-secret' }));
-  const message = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Risultato verificato: è pronto 🟢' } }) + '\n';
+  const message = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Verified and ready 🟢' } }) + '\n';
   const b = Buffer.from(message);
   const split = b.indexOf(Buffer.from('🟢')) + 1;
   process.stdout.write(b.subarray(0, split));

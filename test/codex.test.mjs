@@ -77,7 +77,7 @@ test('Codex LRP lifecycle, mission environment, Unicode, usage, attachments and 
   assert.equal((await call('POST', '/v1/missions', zip)).json().run_id, receipt.run_id);
   const result = await waitResult(app, receipt.run_id);
   assert.equal(result.status, 'succeeded', JSON.stringify(result));
-  assert.equal(result.text, 'Risultato verificato: è pronto 🟢');
+  assert.equal(result.text, 'Verified and ready 🟢');
   assert.deepEqual(result.data, { rows: 1, variablePresent: true });
   assert.equal(result.usage.items[0].input_tokens, 10);
   assert.equal(result.usage.items[0].cached_input_tokens, 4);
@@ -189,7 +189,7 @@ test('Codex accepts a complete 32 KiB agent and rejects a trailing instruction b
   const call = api(app);
   const boundary = 'è'.repeat(16 * 1024);
   const parameters = { model: 'fixture-codex' };
-  const tooLarge = { 'agent.md': boundary + '\nRegola finale obbligatoria.' };
+  const tooLarge = { 'agent.md': boundary + '\nRequired final rule.' };
   const rejected = await call('POST', '/v1/missions', archive(1, { parameters }, tooLarge));
   assert.equal(rejected.statusCode, 422, rejected.body);
   assert.match(rejected.json().error.message, /32768 bytes/);

@@ -11,9 +11,9 @@ const dir = mkdtempSync(join(tmpdir(), "lrp-example-"));
 try {
   const contents = {
     "mission.md":
-      "Leggi input.txt. Scrivi quel testo in output/receipt.txt e rispondi con lo stesso testo.",
+      "Read input.txt. Write its contents to output/receipt.txt and return the same text in your reply.",
     "agent.md":
-      "Completa il compito usando solo i file della missione. Rispondi in modo conciso.",
+      "Complete the task using only the mission files. Keep your reply concise.",
     "input.txt": "LRP_OK",
   };
   for (const [name, value] of Object.entries(contents))
@@ -22,7 +22,7 @@ try {
     format_version: "1.0",
     mission_id: "example",
     version: 1,
-    title: "Verifica consegna",
+    title: "Delivery check",
     enabled: true,
     schedule: null,
     parameters: { model, timeout_seconds: 120 },
