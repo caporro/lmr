@@ -18,6 +18,14 @@ Un solo volume, `runner-data`, è montato in `/data`. Le nuove istanze conservan
 
 Il runner richiede un unico segreto di configurazione, `LRP_TOKEN`. Ogni client che lo presenta ha accesso alle missioni e ai risultati dell’istanza. Ogni harness ha credenziali proprie per accedere al provider. Lo stack comune usa TypeScript, Node.js 26, Fastify e SQLite. Per aggiungere un harness, implementare `Harness` in `src/contract.ts`, passarlo a `startRunner()` nell’entrypoint della variante e aggiungere il relativo target al Dockerfile.
 
+## Runner Antigravity e piani Google
+
+LMR esegue le missioni invocando la CLI ufficiale di Google con `agy -p`. L’operatore sceglie l’account durante il login nella CLI. La CLI gestisce l’autenticazione e LMR riusa la sessione aperta dall’operatore.
+
+Google documenta `agy -p` per script diretti e pipeline CI. Per i piani personali, inclusi Google AI Pro e Ultra, indica che l’integrazione della CLI come motore di un’applicazione terza non è supportata. LMR usa la CLI in questo modo. Per Gemini Enterprise e le offerte aziendali indicate nei termini di Antigravity si applica l’accordo dell’organizzazione. Verifica con l’amministratore se copre questo utilizzo. [FAQ di Antigravity sull’uso della CLI](https://antigravity.google/docs/faq/#can-i-use-antigravity-cli-headless-mode-in-third-party-coding-agents-or-automate-account-switching) · [Termini di Antigravity](https://antigravity.google/terms)
+
+Puoi [costruire l’immagine Antigravity in locale](#build-locale-di-antigravity) dai sorgenti di LMR. La build scarica da Google il binario ufficiale per l’architettura scelta, ne verifica lo SHA-512 e lo include nell’immagine locale. Le condizioni del piano si applicano anche a questa installazione.
+
 ## Runner Pi con API key
 
 Costruisci una sola immagine con `docker build --target pi -t lm-runner:pi .`. Ogni istanza usa un file di ambiente privato, un nome progetto Compose, un volume e una porta propri. Esempio di configurazione per `.env.pi-personale` (permessi 0600):
@@ -81,7 +89,7 @@ GitHub Actions esegue i test sulle pull request. La pubblicazione su GHCR parte 
 
 Una modifica a un adapter seleziona la sua immagine, `workspace-tools.ts` seleziona Pi e Copilot e una modifica al runtime comune seleziona tutti i runner. Se il tag comprende solo documentazione, test, esempi o file Compose, il workflow esegue soltanto i test. Il riepilogo elenca i target selezionati. Ogni immagine pubblicata riceve il tag mobile dell’harness, il tag con lo SHA e quello con la versione, per esempio `ghcr.io/caporro/lmr:antigravity-v0.2.0`. Le release vengono pubblicate una alla volta. Per fissare un’immagine si può usare anche il digest riportato nel riepilogo.
 
-Sulla VM copia il solo `compose.yaml` e accedi una volta a GHCR come utente che esegue Docker. Al prompt della password incolla un personal access token GitHub **classic** con `read:packages`, associato a un account con accesso in lettura al pacchetto privato. Il login a GHCR consente di scaricare le immagini dei runner. Ogni istanza conserva il proprio token LRP e le credenziali del proprio harness. [Autenticazione GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+Se usi un’immagine precompilata dal pacchetto privato, sulla VM basta copiare `compose.yaml` e accedere a GHCR come utente che esegue Docker. Al prompt della password incolla un personal access token GitHub **classic** con `read:packages`, associato a un account con accesso in lettura al pacchetto. [Autenticazione GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
 
 ```sh
 docker login ghcr.io -u NOME_UTENTE_GITHUB
@@ -89,7 +97,7 @@ docker login ghcr.io -u NOME_UTENTE_GITHUB
 
 ## Primo accesso da una VM senza browser
 
-Connettersi alla VM via SSH. Nella cartella del progetto, preparare il file `.env` una volta. Sul sistema ospite bastano Docker con Compose, una shell e OpenSSL. Il comando protegge il file da sovrascritture.
+Connettersi alla VM via SSH. Nella cartella che contiene `compose.yaml`, preparare il file `.env` una volta. Sul sistema ospite servono Docker con Compose, una shell e OpenSSL. Il comando protegge il file da sovrascritture.
 
 ```sh
 (
@@ -99,12 +107,34 @@ Connettersi alla VM via SSH. Nella cartella del progetto, preparare il file `.en
   storage_key=$(openssl rand -hex 32)
   printf 'COMPOSE_PROJECT_NAME=lm-agy1\nRUNNER_ID=agy1\nLRP_PORT=4100\nLRP_TOKEN=%s\nLRP_SECRETS_KEY=%s\n' "$token" "$storage_key" > .env
 )
-docker compose up -d --pull always runner
+```
+
+### Build locale di Antigravity
+
+Dalla radice del repository, sulla macchina che eseguirà il runner, esegui la build del target `antigravity`.
+
+```sh
+docker build --target antigravity -t lm-runner:antigravity .
+```
+
+Aggiungi `LMR_IMAGE=lm-runner:antigravity` al file `.env` appena preparato. Avvia il runner usando l’immagine locale.
+
+```sh
+docker compose up -d --pull never runner
+```
+
+Se invece hai scelto l’immagine precompilata, usa il file `.env` iniziale e, dopo il login a GHCR, avvia il runner con `docker compose up -d --pull always runner`.
+
+### Login Google
+
+Con il runner avviato, accedi dalla CLI ufficiale.
+
+```sh
 docker compose exec runner agy acp --login
 ```
 
 1. Copiare il link mostrato nel terminale della VM e aprirlo nel browser del proprio computer.
-2. Selezionare l’account Google con l’abbonamento da assegnare a questo runner e completare l’autorizzazione.
+2. Selezionare l’account Google previsto per questa istanza e completare l’autorizzazione. Per la scelta dell’account vedere [Runner Antigravity e piani Google](#runner-antigravity-e-piani-google).
 3. Copiare il codice di autorizzazione e incollarlo nel terminale SSH in attesa. La CLI accetta anche l’intero URL finale dalla barra degli indirizzi del browser. Premere Invio.
 4. Verificare l’account con `docker compose exec runner agy models`. L’elenco dei modelli indica che una nuova invocazione della CLI può usare la sessione.
 
@@ -128,7 +158,7 @@ La configurazione Compose espone la porta su loopback. Per collegare un client r
 
 Usa lo stesso `compose.yaml` e un progetto Compose per ciascun account. Prepara un file per progetto, ad esempio `~/.config/lm-runner/lm-agy2.env`, con `RUNNER_ID`, `LRP_PORT`, `LRP_TOKEN` e `LRP_SECRETS_KEY` distinti come nell’esempio di primo accesso. Compose crea un volume `<progetto>_runner-data` per ciascuno. Per aggiornare un runner già installato riusa il suo nome di progetto, la porta, il file di ambiente e le chiavi originali.
 
-Se il primo runner è già attivo, avvia gli altri due dalla cartella del Compose con i rispettivi file di ambiente:
+Se il primo runner è già attivo, avvia gli altri due dalla cartella del Compose con i rispettivi file di ambiente. L’esempio usa l’immagine da GHCR. Per la build locale imposta `LMR_IMAGE=lm-runner:antigravity` in ciascun file e usa `--pull never`.
 
 ```sh
 for progetto in lm-agy2 lm-agy3; do
@@ -349,12 +379,7 @@ La risposta finale dell’harness alimenta `text`. I file in `output/` diventano
 
 ## Sviluppo e test
 
-Per provare una modifica locale dalla cartella dei sorgenti:
-
-```sh
-docker build --target antigravity -t lm-runner:antigravity .
-LMR_IMAGE=lm-runner:antigravity docker compose up -d --pull never runner
-```
+Per provare una modifica al runner, ripeti la [build locale di Antigravity](#build-locale-di-antigravity). Dalla radice del repository puoi eseguire la suite di test con npm.
 
 ```sh
 npm ci
