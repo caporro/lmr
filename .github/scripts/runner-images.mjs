@@ -8,7 +8,8 @@ function owners(path) {
   if (/^(test|docs|examples)\//.test(path) || /^[^/]+\.md$/i.test(path) ||
       /^compose(?:\.[\w-]+)?\.ya?ml$/.test(path) || path === ".gitignore") return [];
   if (["docker/start-codex.sh", "docker/healthcheck-codex.mjs"].includes(path)) return ["codex"];
-  if (["Dockerfile.test", "Dockerfile.test.dockerignore", ".github/workflows/test-codex.yml"].includes(path)) return [];
+  if (["Dockerfile.test", "Dockerfile.test.dockerignore", ".github/workflows/test-codex.yml",
+    ".github/workflows/publish-private-antigravity.yml", ".github/scripts/check-antigravity-package.sh"].includes(path)) return [];
   if (path === "src/adapters/workspace-tools.ts") return ["pi", "copilot"];
   if (path === "docker/start-keyring.sh") return ["copilot"];
   if (["src/main.ts", "docker/antigravity-releases.json", "docker/import-antigravity-home.sh",

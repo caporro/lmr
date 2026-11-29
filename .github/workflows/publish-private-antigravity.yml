@@ -1,0 +1,92 @@
+name: Release private Antigravity image
+
+on:
+  push:
+    tags: ['antigravity-v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-private-antigravity
+  queue: max
+
+jobs:
+  publish:
+    if: github.repository == 'caporro/lmr' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/caporro/lmr
+      DOCKER_BUILD_RECORD_UPLOAD: 'false'
+      LC_ALL: C
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify private access and record existing tags
+        id: existing
+        run: |
+          bash .github/scripts/check-antigravity-package.sh antigravity | sort > "$RUNNER_TEMP/tags-before"
+          grep -q '^antigravity ' "$RUNNER_TEMP/tags-before"
+          digest=$(awk -v tag="$GITHUB_REF_NAME" '$1 == tag { print $2 }' "$RUNNER_TEMP/tags-before")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Build the private image by digest
+        id: build
+        if: steps.existing.outputs.digest == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          target: antigravity
+          platforms: linux/amd64,linux/arm64
+          provenance: true
+          outputs: type=image,name=ghcr.io/caporro/lmr,push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Pull and run the matching CLI on both architectures
+        env:
+          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+        run: |
+          manifests=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw | jq -ec '
+            [.manifests[] | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
+             | {arch: .platform.architecture, os: .platform.os, digest}]')
+          jq -e 'map(.os + "/" + .arch) | sort == ["linux/amd64", "linux/arm64"]' <<< "$manifests"
+          for arch in amd64 arm64; do
+            digest=$(jq -er --arg arch "$arch" '.[] | select(.arch == $arch) | .digest' <<< "$manifests")
+            ref="$IMAGE@$digest"
+            docker pull --platform "linux/$arch" "$ref"
+            revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")
+            test "$revision" = "$GITHUB_SHA"
+            version=$(jq -er --arg arch "$arch" '.[$arch].version' docker/antigravity-releases.json)
+            docker run --rm --platform "linux/$arch" "$ref" agy --version | grep -F "$version"
+          done
+      - name: Apply the new version tag
+        if: steps.existing.outputs.digest == ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE@$DIGEST"
+      - name: Check tagged access and preserve prior tags
+        env:
+          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+        run: |
+          bash .github/scripts/check-antigravity-package.sh "$GITHUB_REF_NAME" | sort > "$RUNNER_TEMP/tags-after"
+          grep -Fx "$GITHUB_REF_NAME $DIGEST" "$RUNNER_TEMP/tags-after"
+          comm -23 "$RUNNER_TEMP/tags-before" "$RUNNER_TEMP/tags-after" > "$RUNNER_TEMP/changed-tags"
+          test ! -s "$RUNNER_TEMP/changed-tags"
+          echo "Verified $IMAGE:$GITHUB_REF_NAME at $DIGEST. Preserved all $(wc -l < "$RUNNER_TEMP/tags-before") existing tag/digest pairs." >> "$GITHUB_STEP_SUMMARY"

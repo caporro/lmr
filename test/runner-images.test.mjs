@@ -12,7 +12,8 @@ const all = ["pi", "codex", "copilot"];
 test("publishing selects affected adapters and shared inputs", () => {
   assert.deepEqual(affectedImages(["src/main-pi.ts", "src/adapters/pi-tools.ts"]), ["pi"]);
   assert.deepEqual(affectedImages(["src/main.ts", "docker/antigravity-releases.json", "src/adapters/antigravity-limits.ts",
-    "docker/install-antigravity.mjs", "docker/import-antigravity-home.sh"]), []);
+    "docker/install-antigravity.mjs", "docker/import-antigravity-home.sh",
+    ".github/workflows/publish-private-antigravity.yml", ".github/scripts/check-antigravity-package.sh"]), []);
   for (const path of ["docker/start-keyring.sh", "src/main-copilot.ts", "src/adapters/copilot.ts",
     "src/adapters/copilot-tools.ts", "docker/licenses/copilot/1.0.114/LICENSE"]) {
     assert.deepEqual(affectedImages([path]), ["copilot"], path);

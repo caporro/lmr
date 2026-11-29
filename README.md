@@ -116,6 +116,19 @@ Pushing a new `vMAJOR.MINOR.PATCH` Git tag triggers a release. The workflow sele
 
 For each selected runner the workflow builds a two-platform image index, checks the licenses and runs the CLI on both platforms. It then applies the runner tag, a version tag such as `pi-v0.1.2`, and a commit tag such as `pi-<full-commit-sha>`. Set `LMR_IMAGE` to the full versioned reference or the digest from the workflow summary to pin a deployment.
 
+### Private Antigravity image
+
+The `antigravity-vMAJOR.MINOR.PATCH` Git tags trigger a separate workflow for the private `ghcr.io/caporro/lmr` package. It tests `agy` on Linux amd64 and arm64, publishes the matching version tag and checks that anonymous pulls are denied. Existing image tags keep their digests.
+
+With a GitHub account that has read access to this package, sign in to GHCR using a personal access token (classic) with `read:packages` at the password prompt.
+
+```sh
+docker login ghcr.io --username YOUR_GITHUB_USERNAME
+docker pull ghcr.io/caporro/lmr:antigravity-v0.1.3
+```
+
+To use the private image with Compose, set `LMR_IMAGE=ghcr.io/caporro/lmr:antigravity-v0.1.3` in the runner's `.env` after pulling it. The [Google sign-in](#google-sign-in) uses the runner operator's own Google account.
+
 ## First sign-in from a headless VM
 
 Connect to the VM over SSH. From the LMR checkout, create `.env` once for the Antigravity runner. The host needs Docker with Compose, a shell and OpenSSL. The command refuses to overwrite an existing file.
