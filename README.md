@@ -2,10 +2,26 @@
 
 LoadMission Runner (LMR) executes missions using the LoadMission Runner Protocol (LRP v1). An HTTP client sends a ZIP containing the task, agent instructions, skills and input files. The runner stores the published version, executes it on its own schedule and keeps the result until the client acknowledges receipt. Clients authenticate with the instance token.
 
+## Public runner images
+
+Codex and Pi v0.1.1 are public on GitHub Container Registry (GHCR). Anyone can pull them without a GitHub account or `docker login`. Docker selects `linux/amd64` or `linux/arm64` to match your host.
+
+```sh
+docker pull ghcr.io/caporro/loadmission-runner:codex-v0.1.1
+docker pull ghcr.io/caporro/loadmission-runner:pi-v0.1.1
+```
+
+You can [start either image with Docker alone](#running-without-compose) or use the Compose examples below from a checkout. To run missions, Codex uses your ChatGPT sign-in and Pi uses your provider API key. For Antigravity, [build the image locally](#build-the-antigravity-image-locally).
+
 ## Codex runner
 
 The `codex` Docker target adds Codex CLI with ChatGPT sign-in to the same LRP server. It supports model discovery, reasoning effort, unattended missions, schedules, persistent workspaces, mission environment variables, Telegram tools, usage and account limits.
-The [Codex runner guide](docs/codex.md#setup-and-first-sign-in) covers using the release image or building locally, creating the instance secrets and signing in. The example configuration is in `compose.codex.yaml`.
+Follow the [Codex runner guide](docs/codex.md#setup-and-first-sign-in) to create the instance secrets and export `LRP_TOKEN_PATH` and `LRP_STORAGE_KEY_PATH`. From the repository root, start v0.1.1 and sign in to ChatGPT on the running instance.
+
+```sh
+LMR_IMAGE=ghcr.io/caporro/loadmission-runner:codex-v0.1.1 docker compose -f compose.codex.yaml -p lm-codex1 up -d --no-build --pull always
+docker compose -f compose.codex.yaml -p lm-codex1 exec runner codex login --device-auth
+```
 
 ## One container per runner
 
@@ -35,13 +51,13 @@ LRP_TOKEN=<instance LRP token>
 LRP_PI_API_KEY=<OpenAI API key>
 ```
 
-After the first release, start Pi with the prebuilt image for your platform.
+Start Pi v0.1.1 with that environment file.
 
 ```sh
-docker compose --env-file .env.pi-personal -f compose.yaml -f compose.pi.yaml up -d --no-build --pull always runner
+LMR_IMAGE=ghcr.io/caporro/loadmission-runner:pi-v0.1.1 docker compose --env-file .env.pi-personal -f compose.yaml -f compose.pi.yaml up -d --no-build --pull always runner
 ```
 
-To start from source, including before the first release, use a local image.
+To build and start Pi from source, use a local image.
 
 ```sh
 docker build --target pi -t lm-runner:pi .
@@ -90,20 +106,13 @@ For each run, the adapter starts an SDK runtime over stdio and supplies the sess
 
 ## Publishing images to GHCR
 
-The release workflow targets the new package `ghcr.io/caporro/loadmission-runner`. These image references become available after the first release. Docker selects the matching platform when pulling.
-
-| Runner | Image | Platforms |
-| --- | --- | --- |
-| Codex | `ghcr.io/caporro/loadmission-runner:codex` | `linux/amd64`, `linux/arm64` |
-| Pi | `ghcr.io/caporro/loadmission-runner:pi` | `linux/amd64`, `linux/arm64` |
+The release workflow publishes Codex and Pi to the [public GHCR package](https://github.com/users/caporro/packages/container/package/loadmission-runner). The moving tags are `:codex` and `:pi`. The [pull commands above](#public-runner-images) pin both runners to v0.1.1.
 
 Build [Antigravity](#build-the-antigravity-image-locally) and [Copilot](#copilot-runner-and-browser-sign-in) from source. Both Compose examples use a local image.
 
 Pushing a new `vMAJOR.MINOR.PATCH` Git tag triggers a release. The first release builds both runners. Later releases select affected images relative to this workflow's last successful release. A shared runtime or LMR license change selects both. An adapter or CLI license change selects its runner. Documentation-only releases run the tests. Releases run one at a time.
 
-For each selected runner the workflow builds a two-platform image index, checks the licenses and runs the CLI on both platforms. It then applies the runner tag, a version tag such as `pi-v0.2.0`, and a commit tag such as `pi-<full-commit-sha>`. Set `LMR_IMAGE` to the full versioned reference or the digest from the workflow summary to pin a deployment.
-
-GHCR creates new container packages as private. When ready for anonymous pulls, an owner can make **loadmission-runner** public in its package settings. The release workflow does not change visibility or write to the existing `ghcr.io/caporro/lmr` package. [GHCR visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account)
+For each selected runner the workflow builds a two-platform image index, checks the licenses and runs the CLI on both platforms. It then applies the runner tag, a version tag such as `pi-v0.1.1`, and a commit tag such as `pi-<full-commit-sha>`. Set `LMR_IMAGE` to the full versioned reference or the digest from the workflow summary to pin a deployment.
 
 ## First sign-in from a headless VM
 
@@ -199,7 +208,24 @@ After a successful import, run `docker compose up -d --remove-orphans` and verif
 
 ## Running without Compose
 
-You can start the image with `docker run` or in Kubernetes. Set `RUNNER_ID` and `LRP_TOKEN`, configure direct TLS or set `TLS_PROXY=1` behind a TLS proxy, and mount the persistent volume at `/data`. In Kubernetes, use one active Pod per identity and SQLite store, give UID 1000 write access to the volume and provide a writable `/tmp`. To sign in, run `kubectl exec -it <pod-name> -- agy acp --login` and follow the same browser procedure.
+For each runner you want to start, create a separate private environment file (mode `0600`). Set `LRP_TOKEN` to a unique secret, for example one generated with `openssl rand -hex 32`. Clients use this token to call the runner API. For Pi, also set `LRP_PI_API_KEY` to your provider API key. Write each entry as `NAME=value` on its own line.
+
+For Codex, use `codex.env`. The second command starts device sign-in and saves the ChatGPT session in the runner volume.
+
+```sh
+docker run -d --init --name lmr-codex --env-file codex.env -e RUNNER_ID=codex1 -e TLS_PROXY=1 \
+  -p 127.0.0.1:4101:4100 -v lmr-codex-data:/data ghcr.io/caporro/loadmission-runner:codex-v0.1.1
+docker exec -it lmr-codex codex login --device-auth
+```
+
+For Pi, use `pi.env`.
+
+```sh
+docker run -d --init --name lmr-pi --env-file pi.env -e RUNNER_ID=pi1 -e TLS_PROXY=1 \
+  -p 127.0.0.1:4111:4100 -v lmr-pi-data:/data ghcr.io/caporro/loadmission-runner:pi-v0.1.1
+```
+
+Both examples bind the API to loopback. For remote use, configure HTTPS or place the runner behind a TLS proxy. In Kubernetes, use one active Pod per identity and SQLite store, give UID 1000 write access to the volume and provide a writable `/tmp`. To sign in to a locally built Antigravity image, run `kubectl exec -it <pod-name> -- agy acp --login` and follow the same browser procedure.
 
 ## Publish and run a mission
 
