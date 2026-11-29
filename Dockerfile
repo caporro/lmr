@@ -70,6 +70,7 @@ ENV XDG_RUNTIME_DIR=/tmp/lrp-session DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/lrp
 
 FROM keyring-runtime AS copilot
 ENV COPILOT_VERSION=1.0.114
+COPY docker/licenses/copilot/${COPILOT_VERSION}/ /usr/share/doc/lm-runner/copilot/
 RUN usermod -d /data/copilot node \
  && npm install --global --no-audit --no-fund "@github/copilot@${COPILOT_VERSION}" \
  && npm cache clean --force

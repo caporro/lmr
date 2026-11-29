@@ -7,13 +7,17 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { affectedImages } from "../.github/scripts/runner-images.mjs";
 
-const all = ["pi", "codex"];
+const all = ["pi", "codex", "copilot"];
 
 test("publishing selects affected adapters and shared inputs", () => {
   assert.deepEqual(affectedImages(["src/main-pi.ts", "src/adapters/pi-tools.ts"]), ["pi"]);
   assert.deepEqual(affectedImages(["src/main.ts", "docker/antigravity-releases.json", "src/adapters/antigravity-limits.ts",
-    "docker/start-keyring.sh", "src/main-copilot.ts", "src/adapters/copilot-tools.ts"]), []);
-  assert.deepEqual(affectedImages(["src/adapters/workspace-tools.ts"]), ["pi"]);
+    "docker/install-antigravity.mjs", "docker/import-antigravity-home.sh"]), []);
+  for (const path of ["docker/start-keyring.sh", "src/main-copilot.ts", "src/adapters/copilot.ts",
+    "src/adapters/copilot-tools.ts", "docker/licenses/copilot/1.0.114/LICENSE"]) {
+    assert.deepEqual(affectedImages([path]), ["copilot"], path);
+  }
+  assert.deepEqual(affectedImages(["src/adapters/workspace-tools.ts"]), ["pi", "copilot"]);
   assert.deepEqual(affectedImages(["docker/licenses/pi/1.6.0/LICENSE"]), ["pi"]);
   assert.deepEqual(affectedImages(["docker/licenses/codex/0.171.0/NOTICE"]), ["codex"]);
   for (const path of ["src/main-codex.ts", "src/adapters/codex-rpc.ts", "docker/start-codex.sh", "docker/healthcheck-codex.mjs"])
@@ -31,9 +35,9 @@ test("Dockerfile changes follow FROM and COPY dependencies of each target", () =
   assert.deepEqual(affectedImages(["Dockerfile"], before, before), []);
   for (const [line, expected] of [
     ["ARG CODEX_VERSION", ["codex"]],
-    ["ENV LRP_PI_VERSION", ["pi"]], ["ENV COPILOT_VERSION", []],
+    ["ENV LRP_PI_VERSION", ["pi"]], ["ENV COPILOT_VERSION", ["copilot"]],
     ["RUN node /tmp/lrp-install", []],
-    ["ENV XDG_RUNTIME_DIR", []], ["RUN npm run build", all],
+    ["ENV XDG_RUNTIME_DIR", ["copilot"]], ["RUN npm run build", all],
   ]) {
     const after = before.replace(line, "# fixture\n" + line);
     assert.notEqual(after, before, line);
@@ -64,12 +68,12 @@ test("selection uses the whole unpublished Git range, including both sides of a 
   const second = commit();
   writeFileSync(join(cwd, "README.md"), "documentation");
   const third = commit();
-  assert.deepEqual(matrix(first, third), all);
+  assert.deepEqual(matrix(first, third), ["pi", "codex"]);
   assert.deepEqual(matrix(second, third), []);
   assert.deepEqual(matrix("", third), all);
   assert.deepEqual(matrix(third, "HEAD"), []);
   assert.throws(() => matrix(third, first), /precedes the last successful publication/);
   renameSync(join(cwd, "src/adapters/codex.ts"), join(cwd, "src/adapters/pi.ts"));
   const reverted = commit();
-  assert.deepEqual(matrix(first, reverted), all);
+  assert.deepEqual(matrix(first, reverted), ["pi", "codex"]);
 });
