@@ -3,7 +3,7 @@ services:
     build:
       context: .
       target: codex
-    image: ${LMR_IMAGE:-lm-runner:codex}
+    image: ${LMR_IMAGE:-ghcr.io/caporro/loadmission-runner:codex}
     init: true
     restart: unless-stopped
     stop_grace_period: 30s

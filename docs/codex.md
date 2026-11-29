@@ -6,10 +6,9 @@ The image pins Codex CLI to `0.171.0` and uses the project's pinned Node 26 base
 
 ## Setup and first sign-in
 
-On a Linux machine with Docker and Compose, run the following from the repository root.
+From the repository root on a Linux machine with Docker and Compose, create the instance secrets once and export their paths.
 
 ```sh
-docker build --target codex -t lm-runner:codex .
 mkdir -p secrets
 chmod 700 secrets
 (
@@ -21,11 +20,29 @@ chmod 700 secrets
 export LRP_TOKEN_PATH="$PWD/secrets/lrp-token"
 export LRP_STORAGE_KEY_PATH="$PWD/secrets/lrp-storage-key"
 export RUNNER_ID=codex1
-docker compose -f compose.codex.yaml -p lm-codex1 up -d
-docker compose -f compose.codex.yaml -p lm-codex1 exec runner codex login --device-auth
 ```
 
 The container's UID 1000 must be able to read the secret files. If the user who created them on the host has a different UID, assign the appropriate ownership while keeping the files private. Keep them out of version control.
+
+After the first release, start the prebuilt image for Linux amd64 or arm64. Compose defaults to `ghcr.io/caporro/loadmission-runner:codex`.
+
+```sh
+docker compose -f compose.codex.yaml -p lm-codex1 up -d --no-build --pull always
+```
+
+For a source build, including before the first release, build and start the local image instead.
+
+```sh
+export LMR_IMAGE=lm-runner:codex
+docker build --target codex -t "$LMR_IMAGE" .
+docker compose -f compose.codex.yaml -p lm-codex1 up -d --no-build --pull never
+```
+
+Sign in to the running instance.
+
+```sh
+docker compose -f compose.codex.yaml -p lm-codex1 exec runner codex login --device-auth
+```
 
 Complete the one-time sign-in in your browser. The ChatGPT workspace must allow device-code sign-in. If it is disabled, use an authentication flow that your administrator allows. [Codex authentication](https://developers.openai.com/codex/auth/#login-on-headless-devices)
 
@@ -101,4 +118,4 @@ The original pull request reported two `gpt-6.2-sol` runs on Linux amd64 with Do
 
 To test a signed-in account, pass a model ID from `/v1/parameters` to `examples/make-mission.mjs` and follow the publication, execution and collection steps in the [README](../README.md#publish-and-run-a-mission). Keep the original ZIP for retries. Running against a live account consumes its quota. Run that test deliberately outside CI.
 
-The release-tag workflow includes the `codex` target for Linux ARM64. When selected, it publishes `ghcr.io/caporro/lmr:codex`, `ghcr.io/caporro/lmr:codex-<SHA>` and `ghcr.io/caporro/lmr:codex-<Git-tag>`. To use a published image, set `LMR_IMAGE` to the tag and start the Compose service with `--no-build --pull always`.
+To pin a released image, set `LMR_IMAGE` to a versioned reference such as `ghcr.io/caporro/loadmission-runner:codex-v0.2.0`, or to the image digest from the release summary. See [Publishing images to GHCR](../README.md#publishing-images-to-ghcr) for the tag and platform policy.

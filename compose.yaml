@@ -1,6 +1,7 @@
 services:
   runner:
-    image: ${LMR_IMAGE:-ghcr.io/caporro/lmr:antigravity}
+    image: ${LMR_IMAGE:-lm-runner:antigravity}
+    pull_policy: never
     init: true
     restart: unless-stopped
     ports:

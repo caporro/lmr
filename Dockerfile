@@ -20,6 +20,7 @@ RUN node /tmp/lrp-install/install-antigravity.mjs "$TARGETARCH"
 
 FROM base AS runtime-base
 COPY package.json ./
+COPY LICENSE /usr/share/doc/lm-runner/LICENSE
 RUN mkdir /data && chown node:node /data
 ENV NODE_ENV=production HOST=0.0.0.0 DATA_DIR=/data
 USER node
@@ -33,6 +34,7 @@ COPY --from=build /app/dist ./dist
 FROM runtime AS pi
 USER root
 ENV LRP_PI_VERSION=1.6.0
+COPY docker/licenses/pi/${LRP_PI_VERSION}/ /usr/share/doc/lm-runner/pi/
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates python3 \
  && rm -rf /var/lib/apt/lists/* \
@@ -50,6 +52,7 @@ RUN apt-get update \
  && npm install --global --no-audit --no-fund "@openai/codex@${CODEX_VERSION}" \
  && npm cache clean --force \
  && codex --version
+COPY docker/licenses/codex/${CODEX_VERSION}/ /usr/share/doc/lm-runner/codex/
 COPY --chmod=0755 docker/start-codex.sh /usr/local/bin/start-codex
 COPY docker/healthcheck-codex.mjs /app/healthcheck-codex.mjs
 ENV HOME=/data/codex CODEX_HOME=/data/codex CODEX_VERSION=${CODEX_VERSION} CODEX_SANDBOX_MODE=container

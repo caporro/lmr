@@ -5,7 +5,7 @@ LoadMission Runner (LMR) executes missions using the LoadMission Runner Protocol
 ## Codex runner
 
 The `codex` Docker target adds Codex CLI with ChatGPT sign-in to the same LRP server. It supports model discovery, reasoning effort, unattended missions, schedules, persistent workspaces, mission environment variables, Telegram tools, usage and account limits.
-See the [Codex runner guide](docs/codex.md) for build, sign-in, deployment, isolation and tests. The example configuration is in `compose.codex.yaml`.
+The [Codex runner guide](docs/codex.md#setup-and-first-sign-in) covers using the release image or building locally, creating the instance secrets and signing in. The example configuration is in `compose.codex.yaml`.
 
 ## One container per runner
 
@@ -25,19 +25,27 @@ You can [build the Antigravity image locally](#build-the-antigravity-image-local
 
 ## Pi runner with an API key
 
-Build the image with `docker build --target pi -t lm-runner:pi .`. Give each instance a private environment file, Compose project name, volume and port. For example, create `.env.pi-personal` with permissions `0600`.
+From the checkout, give each instance a private environment file, Compose project name, volume and port. For example, create `.env.pi-personal` with permissions `0600` and replace the two placeholders with your own values.
 
 ```dotenv
 COMPOSE_PROJECT_NAME=lm-pi-personal
 RUNNER_ID=pi-personal
 LRP_PORT=4111
-LMR_IMAGE=lm-runner:pi
 LRP_TOKEN=<instance LRP token>
 LRP_PI_API_KEY=<OpenAI API key>
 ```
 
+After the first release, start Pi with the prebuilt image for your platform.
+
 ```sh
-docker compose --env-file .env.pi-personal -f compose.yaml -f compose.pi.yaml up -d --pull never runner
+docker compose --env-file .env.pi-personal -f compose.yaml -f compose.pi.yaml up -d --no-build --pull always runner
+```
+
+To start from source, including before the first release, use a local image.
+
+```sh
+docker build --target pi -t lm-runner:pi .
+LMR_IMAGE=lm-runner:pi docker compose --env-file .env.pi-personal -f compose.yaml -f compose.pi.yaml up -d --pull never runner
 ```
 
 For OpenAI, `LRP_PI_API_KEY` is the only provider credential required. `GET /v1/parameters` returns the installed Pi CLI's model catalog for that provider in `parameters.model.options`. The runner reads it locally through the `get_available_models` RPC and caches it for 60 seconds. The first inference request verifies the key's access to the selected model.
@@ -76,25 +84,30 @@ curl -fsS -H "$auth" "$base/v1/health"
 curl -fsS -H "$auth" "$base/v1/parameters"
 ```
 
-Before sign-in, the harness reports `login_required`. After authorization, `ready` means the runtime can also read the model catalog. To try a mission, follow [Publish and run a mission](#publish-and-run-a-mission). The release workflow produces the tags `ghcr.io/caporro/lmr:copilot` and `ghcr.io/caporro/lmr:copilot-<SHA>`. To use a published tag on a VM, set `LMR_IMAGE` to that tag and start Compose with `--pull always`.
+Before sign-in, the harness reports `login_required`. After authorization, `ready` means the runtime can also read the model catalog. To try a mission, follow [Publish and run a mission](#publish-and-run-a-mission).
 
 For each run, the adapter starts an SDK runtime over stdio and supplies the session with the `agent` instructions. The `run_script` tool executes files in `package/` or `scripts/` with Node, Python, sh or bash and receives the mission's declared environment variables. These scripts run as the container user and must be trusted. Copilot can use the workspace file tools and, when the mission allows it, the `lrp-invia_messaggio` Telegram tool. Usage comes from per-model events and quotas from `account.getQuota`. [TypeScript SDK](https://github.com/microsoft/copilot-sdk/tree/main/nodejs) · [Usage metrics](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/usage-and-billing.md)
 
 ## Publishing images to GHCR
 
-GitHub Actions runs tests on pull requests. Pushing a new Git tag matching `vMAJOR.MINOR.PATCH`, such as `v0.2.0`, triggers publication to GHCR. The workflow verifies the tagged commit and publishes the affected `linux/arm64` images based on changes since the last successful publication. For the first tag it uses the last successful run on `main` as the baseline. With no history, it builds all images.
+The release workflow targets the new package `ghcr.io/caporro/loadmission-runner`. These image references become available after the first release. Docker selects the matching platform when pulling.
 
-An adapter change selects its image. Changes to `workspace-tools.ts` select Pi and Copilot, and changes to the shared runtime select all runners. A release containing only documentation, tests, examples or Compose files runs the tests. The workflow summary lists the selected targets. Each image gets a moving harness tag, a commit SHA tag and a version tag such as `ghcr.io/caporro/lmr:antigravity-v0.2.0`. Releases run one at a time. To pin an image, use the digest in the summary.
+| Runner | Image | Platforms |
+| --- | --- | --- |
+| Codex | `ghcr.io/caporro/loadmission-runner:codex` | `linux/amd64`, `linux/arm64` |
+| Pi | `ghcr.io/caporro/loadmission-runner:pi` | `linux/amd64`, `linux/arm64` |
 
-To use a prebuilt image from the private package, copy `compose.yaml` to the VM and sign in to GHCR as the user who runs Docker. At the password prompt, enter a **classic** GitHub personal access token with `read:packages` for an account with read access to the package. [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+Build [Antigravity](#build-the-antigravity-image-locally) and [Copilot](#copilot-runner-and-browser-sign-in) from source. Both Compose examples use a local image.
 
-```sh
-docker login ghcr.io -u GITHUB_USERNAME
-```
+Pushing a new `vMAJOR.MINOR.PATCH` Git tag triggers a release. The first release builds both runners. Later releases select affected images relative to this workflow's last successful release. A shared runtime or LMR license change selects both. An adapter or CLI license change selects its runner. Documentation-only releases run the tests. Releases run one at a time.
+
+For each selected runner the workflow builds a two-platform image index, checks the licenses and runs the CLI on both platforms. It then applies the runner tag, a version tag such as `pi-v0.2.0`, and a commit tag such as `pi-<full-commit-sha>`. Set `LMR_IMAGE` to the full versioned reference or the digest from the workflow summary to pin a deployment.
+
+GHCR creates new container packages as private. When ready for anonymous pulls, an owner can make **loadmission-runner** public in its package settings. The release workflow does not change visibility or write to the existing `ghcr.io/caporro/lmr` package. [GHCR visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account)
 
 ## First sign-in from a headless VM
 
-Connect to the VM over SSH. In the directory containing `compose.yaml`, create `.env` once. The host needs Docker with Compose, a shell and OpenSSL. The command refuses to overwrite an existing file.
+Connect to the VM over SSH. From the LMR checkout, create `.env` once for the Antigravity runner. The host needs Docker with Compose, a shell and OpenSSL. The command refuses to overwrite an existing file.
 
 ```sh
 (
@@ -114,13 +127,11 @@ From the repository root on the machine that will host the runner, build the `an
 docker build --target antigravity -t lm-runner:antigravity .
 ```
 
-Add `LMR_IMAGE=lm-runner:antigravity` to the `.env` file you just created. Start the runner with the local image.
+Start the runner. The base Compose file defaults to the local `lm-runner:antigravity` tag and disables pulls. If an existing `.env` pins an older registry image, set `LMR_IMAGE=lm-runner:antigravity` there.
 
 ```sh
 docker compose up -d --pull never runner
 ```
-
-If you chose the prebuilt image, use the original `.env` file, sign in to GHCR and run `docker compose up -d --pull always runner`.
 
 ### Google sign-in
 
@@ -155,7 +166,7 @@ Compose binds the port to loopback. To connect a remote client over HTTPS, confi
 
 Use the same `compose.yaml` and a separate Compose project for each account. Create a file for each project, such as `~/.config/lm-runner/lm-agy2.env`, with distinct `RUNNER_ID`, `LRP_PORT`, `LRP_TOKEN` and `LRP_SECRETS_KEY` values as in the first sign-in example. Compose creates a `<project>_runner-data` volume for each. To update an existing runner, keep its original project name, port, environment file and keys.
 
-If the first runner is already active, start the other two from the Compose directory using their respective environment files. The example uses the GHCR image. For a local build, set `LMR_IMAGE=lm-runner:antigravity` in each file and use `--pull never`.
+Build the local image once on the VM. If the first runner is already active, start the other two from the Compose directory using their respective environment files.
 
 ```sh
 for project in lm-agy2 lm-agy3; do
@@ -163,12 +174,12 @@ for project in lm-agy2 lm-agy3; do
     set -a
     file="$HOME/.config/lm-runner/$project.env"
     . "$file" || exit 1
-    docker compose -f compose.yaml --env-file "$file" -p "$project" up -d --pull always runner
+    docker compose -f compose.yaml --env-file "$file" -p "$project" up -d --pull never runner
   ) || break
 done
 ```
 
-At first startup, run `docker exec -it lm-agy2-runner-1 agy acp --login`. Repeat for `lm-agy3-runner-1` and choose the other Google account. The Compose projects share the downloaded image layers.
+At first startup, run `docker exec -it lm-agy2-runner-1 agy acp --login`. Repeat for `lm-agy3-runner-1` and choose the other Google account. The Compose projects share the locally built image.
 
 ### Upgrading from the two-volume layout
 
@@ -177,11 +188,11 @@ Before starting the new image, stop the previous instance using its existing Com
 To transfer an existing login, mount the old profile volume read-only for a one-time import. Run the following from the new configuration for the `lm-agy1` Compose project.
 
 ```sh
-docker pull ghcr.io/caporro/lmr:antigravity
+docker build --target antigravity -t lm-runner:antigravity .
 docker volume inspect lm-agy1_agy-home lm-agy1_runner-data >/dev/null &&
-docker run --rm --entrypoint import-antigravity-home \
+docker run --pull never --rm --entrypoint import-antigravity-home \
   --mount type=volume,src=lm-agy1_agy-home,dst=/legacy-home,readonly \
-  --mount type=volume,src=lm-agy1_runner-data,dst=/data ghcr.io/caporro/lmr:antigravity
+  --mount type=volume,src=lm-agy1_runner-data,dst=/data lm-runner:antigravity
 ```
 
 After a successful import, run `docker compose up -d --remove-orphans` and verify with `docker compose exec runner agy models`. The import copies the complete profile and stops if the destination already exists. For a new installation, follow the first sign-in procedure.
@@ -390,3 +401,5 @@ The automated tests use the LRP API, a simulated local CLI process and temporary
 LoadMission Runner's source code, documentation, examples and client skill are licensed under the [Apache License, Version 2.0](LICENSE).
 
 Third-party software in runner images, including provider CLIs and dependencies, is covered by its own licenses. When you run a mission, the terms of your provider account or subscription also apply.
+
+Each runner image includes LMR's license at `/usr/share/doc/lm-runner/LICENSE`. The Codex image includes the CLI's Apache license, NOTICE and attribution files in `/usr/share/doc/lm-runner/codex/`. The Pi image includes the CLI's MIT license in `/usr/share/doc/lm-runner/pi/`. The Docker build selects these files by the installed CLI version. When updating a version, refresh its files under `docker/licenses/` from the matching upstream release. Dependencies retain the notices shipped in their installed packages. [Codex license and notices](https://github.com/openai/codex/tree/rust-v0.171.0) · [Pi license](https://github.com/earendil-works/pi/blob/v1.6.0/LICENSE)

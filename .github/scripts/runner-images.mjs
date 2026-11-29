@@ -2,22 +2,20 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
-const targets = ["antigravity", "pi", "copilot", "codex"];
-const cli = { antigravity: "agy", pi: "pi", copilot: "copilot", codex: "codex" };
+const targets = ["pi", "codex"];
 
 function owners(path) {
   if (/^(test|docs|examples)\//.test(path) || /^[^/]+\.md$/i.test(path) ||
       /^compose(?:\.[\w-]+)?\.ya?ml$/.test(path) || path === ".gitignore") return [];
   if (["docker/start-codex.sh", "docker/healthcheck-codex.mjs"].includes(path)) return ["codex"];
   if (["Dockerfile.test", "Dockerfile.test.dockerignore", ".github/workflows/test-codex.yml"].includes(path)) return [];
-  if (path === "src/adapters/workspace-tools.ts") return ["pi", "copilot"];
-  if (path === "docker/start-keyring.sh") return ["antigravity", "copilot"];
+  if (path === "src/adapters/workspace-tools.ts") return ["pi"];
   if (["src/main.ts", "docker/antigravity-releases.json", "docker/import-antigravity-home.sh",
-    "docker/install-antigravity.mjs"].includes(path))
-    return ["antigravity"];
+    "docker/install-antigravity.mjs", "docker/start-keyring.sh", "src/main-copilot.ts"].includes(path) ||
+      /^src\/adapters\/(antigravity|copilot)[.-]/.test(path)) return [];
   for (const target of targets) {
     if (path === `src/main-${target}.ts` || path === `src/adapters/${target}.ts` ||
-        path.startsWith(`src/adapters/${target}-`)) return [target];
+        path.startsWith(`src/adapters/${target}-`) || path.startsWith(`docker/licenses/${target}/`)) return [target];
   }
   // Common runtime, dependency manifests, publishing logic and unknown inputs.
   return targets;
@@ -89,5 +87,5 @@ function select(base, head) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [base, head] = process.argv.slice(2);
   const selected = select(base, head);
-  console.log(JSON.stringify({ include: selected.map(target => ({ target, cli: cli[target] })) }));
+  console.log(JSON.stringify({ include: selected.map(target => ({ target })) }));
 }
