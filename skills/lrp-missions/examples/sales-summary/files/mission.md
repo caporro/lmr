@@ -1,0 +1,1 @@
+Summarize the sales in `package/sales.csv` by category. From the workspace root, run `python3 package/summarize.py` and check the result. Deliver `output/sales-summary.csv` with the columns `category`, `orders`, and `total_eur`, sorted alphabetically by category. Write the overall order count and total sales to `result.json` in the workspace root.

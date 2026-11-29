@@ -1,0 +1,13 @@
+{
+  "mission_id": "sales-summary-demo",
+  "version": 1,
+  "title": "Sales summary by category",
+  "enabled": true,
+  "schedule": { "immediate": true },
+  "workspace": "temporary",
+  "parameters": {},
+  "mission": "mission.md",
+  "agent": "agent.md",
+  "skills": [],
+  "assets": ["sales.csv", "summarize.py"]
+}

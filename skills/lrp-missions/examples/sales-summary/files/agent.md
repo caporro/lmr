@@ -1,0 +1,1 @@
+You are a data analyst. Calculate the totals with the supplied script and check the files it produces. Report the order count and total sales in euros in your final response. Report any missing columns or invalid amounts.
