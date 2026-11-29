@@ -114,10 +114,15 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw |
-            jq -e '[.manifests[] | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest") | .platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+          manifests=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw | jq -ec '
+            [.manifests[] | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
+             | {platform: (.platform.os + "/" + .platform.architecture), digest}]')
+          jq -e 'map(.platform) | sort == ["linux/amd64","linux/arm64"]' <<< "$manifests"
           for platform in linux/amd64 linux/arm64; do
-            docker run --pull always --rm --platform "$platform" "$IMAGE@$DIGEST" sh -ec '
+            # The classic Docker image store can load only one architecture per local reference.
+            platform_digest=$(jq -er --arg platform "$platform" '.[] | select(.platform == $platform) | .digest' <<< "$manifests")
+            echo "Testing $TARGET on $platform at $platform_digest"
+            docker run --pull always --rm --platform "$platform" "$IMAGE@$platform_digest" sh -ec '
               test -s /usr/share/doc/lm-runner/LICENSE
               test -s "/usr/share/doc/lm-runner/$1/LICENSE"
               if [ "$1" = codex ]; then test -s /usr/share/doc/lm-runner/codex/NOTICE; fi
@@ -133,4 +138,9 @@ jobs:
             --tag "$IMAGE:$TARGET-$GITHUB_SHA" \
             --tag "$IMAGE:$TARGET-$GITHUB_REF_NAME" \
             --tag "$IMAGE:$TARGET" "$IMAGE@$DIGEST"
+          for tag in "$TARGET-$GITHUB_SHA" "$TARGET-$GITHUB_REF_NAME" "$TARGET"; do
+            resolved=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')
+            test "$resolved" = "$DIGEST"
+            echo "Verified $IMAGE:$tag at $resolved"
+          done
           echo "Released \`$TARGET\` for linux/amd64 and linux/arm64: \`$IMAGE@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
