@@ -384,3 +384,9 @@ npm test
 ```
 
 The automated tests use the LRP API, a simulated local CLI process and temporary databases. To try the complete flow using a Google account already signed in on the machine, run `npm run build` and then `node test/live-smoke.mjs FLASH_MODEL_ID`. This uses a synthetic mission, checks the attachment through ACK and consumes one run on the account.
+
+## License
+
+LoadMission Runner's source code, documentation, examples and client skill are licensed under the [Apache License, Version 2.0](LICENSE).
+
+Third-party software in runner images, including provider CLIs and dependencies, is covered by its own licenses. When you run a mission, the terms of your provider account or subscription also apply.
