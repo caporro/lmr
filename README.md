@@ -16,6 +16,34 @@ docker pull ghcr.io/caporro/loadmission-runner:copilot-v0.1.2
 
 You can [start any of these images with Docker alone](#running-without-compose) or use the Compose examples below from a checkout. To run missions, Codex uses your ChatGPT sign-in, Pi uses your provider API key and Copilot uses your GitHub account with Copilot access. For Antigravity, [build the image locally](#build-the-antigravity-image-locally).
 
+## Install the client skill for Codex
+
+Install the skill on the machine where you use Codex. The installer runs through `npx` (Node.js and npm). The mission client uses Python 3.9+ on macOS or Linux.
+
+```sh
+npx skills add caporro/lmr --skill loadmission-runner-client -a codex -g
+```
+
+The `skills` CLI interprets `caporro/lmr` as the GitHub repository `https://github.com/caporro/lmr`. The `--skill` option selects the client from that repository, `-a codex` selects Codex, and `-g` makes the skill available to your user across projects.
+
+Run this command to update only the client skill from its recorded source.
+
+```sh
+npx skills update loadmission-runner-client -g
+```
+
+### Configure your first runner
+
+Ask the runner operator for its HTTPS URL and instance management token (`LRP_TOKEN`). Save just the token in a private file, for example `~/.config/lrp/lab.token` with permissions `0600`. In this example, `lab` is the name you will use in Codex. Replace `https://runner.example.org` with your runner's URL.
+
+```sh
+client="$HOME/.agents/skills/loadmission-runner-client/scripts/lrp.py"
+python3 "$client" register lab https://runner.example.org --token-file "$HOME/.config/lrp/lab.token"
+python3 "$client" inspect --runner lab
+```
+
+`inspect` connects to the runner and reports its identity and harness status. The client saves the alias, URL and token file path in `~/.config/lrp/runners.json`, so the configuration survives skill updates. From your project, you can now ask Codex to “send this mission to `lab` and collect the result here.” [Example mission](skills/loadmission-runner-client/SKILL.md#example--summarize-sales-and-bring-back-the-csv)
+
 ## Codex runner
 
 The `codex` Docker target adds Codex CLI with ChatGPT sign-in to the same LRP server. It supports model discovery, reasoning effort, unattended missions, schedules, persistent workspaces, mission environment variables, Telegram tools, usage and account limits.
