@@ -466,6 +466,8 @@ The harness's final reply becomes `text`. Files in `output/` become attachments,
 
 ## Development and testing
 
+[Agent instructions](AGENTS.md) · [Open ADR gaps](ADR-GAPS.md) · [Critical proposals](ADR-CRITICAL-TASKS.md)
+
 To try a runner change, repeat the [local Antigravity build](#build-the-antigravity-image-locally). Run the test suite from the repository root with npm.
 
 ```sh
