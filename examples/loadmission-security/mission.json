@@ -1,0 +1,19 @@
+{
+  "mission_id": "loadmission-security",
+  "version": 6,
+  "title": "LoadMission · Ultima immagine GHCR ARM64 e dipendenze npm",
+  "enabled": false,
+  "schedule": {"cron": "5 9 * * *", "timezone": "Europe/Rome"},
+  "workspace": "persistent",
+  "parameters": {"timeout_seconds": 2400},
+  "env": {
+    "AUDIT_TARGET": "$LM_AUDIT_TARGET",
+    "AUDIT_CONTENTS": "$LM_AUDIT_CONTENTS",
+    "AUDIT_GHCR_USER": "$LM_AUDIT_GHCR_USER",
+    "AUDIT_GHCR_TOKEN": "$LM_AUDIT_GHCR_TOKEN"
+  },
+  "mission": "mission.md",
+  "agent": "agent.md",
+  "skills": [],
+  "assets": ["scan.py", "findings.py"]
+}
