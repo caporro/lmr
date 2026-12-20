@@ -1,0 +1,1 @@
+Leggi `package/input.txt` dalla radice del workspace. Il file contiene una sola riga. Copia esattamente quella riga nella risposta finale, mantenendo maiuscole, cifre e trattini bassi. La risposta deve contenere soltanto la stringa, senza virgolette, Markdown o commenti.

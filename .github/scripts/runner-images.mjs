@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 const targets = ["pi", "codex", "copilot"];
 
 function owners(path) {
-  if (/^(test|docs|examples)\//.test(path) || /^[^/]+\.md$/i.test(path) ||
+  if (/^(test|docs|examples|load-mission-console)\//.test(path) || /^[^/]+\.md$/i.test(path) ||
       /^compose(?:\.[\w-]+)?\.ya?ml$/.test(path) || path === ".gitignore") return [];
   if (["docker/start-codex.sh", "docker/healthcheck-codex.mjs"].includes(path)) return ["codex"];
   if (["Dockerfile.test", "Dockerfile.test.dockerignore", ".github/workflows/test-codex.yml",

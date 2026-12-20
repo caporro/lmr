@@ -1,0 +1,29 @@
+name: load-mission-console
+services:
+  console:
+    build:
+      context: ..
+      dockerfile: load-mission-console/Dockerfile
+    image: load-mission-console:local
+    ports:
+      - "127.0.0.1:${CONSOLE_PORT:-4280}:4280"
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:4280}
+      LOCAL_NO_LOGIN: ${LOCAL_NO_LOGIN:-0}
+    volumes:
+      - console-data:/data
+    restart: unless-stopped
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:http').get({hostname:'127.0.0.1',port:4280,path:'/health',headers:{host:new URL(process.env.PUBLIC_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+      start_period: 3s
+volumes:
+  console-data:

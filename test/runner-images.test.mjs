@@ -27,7 +27,7 @@ test("publishing selects affected adapters and shared inputs", () => {
     ".github/workflows/publish-runner-images.yml", "LICENSE", "src/new-runtime.ts"]) {
     assert.deepEqual(affectedImages([path]), all, path);
   }
-  assert.deepEqual(affectedImages(["README.md", "docs/config.md", "test/pi.test.mjs",
+  assert.deepEqual(affectedImages(["README.md", "load-mission-console/src/server.ts", "load-mission-console/Dockerfile", "docs/config.md", "test/pi.test.mjs",
     "examples/make-mission.mjs", "compose.yaml", "compose.pi.yaml", "Dockerfile.test", "Dockerfile.test.dockerignore", ".github/workflows/test-codex.yml"]), []);
 });
 

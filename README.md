@@ -2,6 +2,8 @@
 
 LoadMission Runner (LMR) executes missions using the LoadMission Runner Protocol (LRP v1). An HTTP client sends a ZIP containing the task, agent instructions, skills and input files. The runner stores the published version, executes it on its own schedule and keeps the result until the client acknowledges receipt. Clients authenticate with the instance token.
 
+The [Load Mission Console](load-mission-console/README.md) is a local web client that runs in Docker. It provides a mission board, an editor, a result archive and MCP access for agents.
+
 ## Public runner images
 
 Codex, Pi and Copilot v0.1.2 are public on GitHub Container Registry (GHCR). Anyone can pull them without a GitHub account or `docker login`. Docker selects `linux/amd64` or `linux/arm64` to match your host.

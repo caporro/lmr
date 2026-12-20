@@ -1,0 +1,11 @@
+**
+!src/
+!src/contract.ts
+!src/bundle.ts
+!load-mission-console/
+!load-mission-console/package*.json
+!load-mission-console/tsconfig.json
+!load-mission-console/src/
+!load-mission-console/src/**
+!load-mission-console/public/
+!load-mission-console/public/**

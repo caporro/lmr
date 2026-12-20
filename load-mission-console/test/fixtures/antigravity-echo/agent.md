@@ -1,0 +1,1 @@
+Per questa missione usa lo strumento di lettura dei file del workspace. Apri le istruzioni in `package/mission.md` e leggi il file di input che indicano. Restituisci il risultato richiesto come testo semplice nella risposta finale.
