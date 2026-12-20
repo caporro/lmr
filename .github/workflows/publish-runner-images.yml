@@ -69,6 +69,7 @@ jobs:
       contents: read
       packages: write
     env:
+      DOCKER_BUILD_RECORD_UPLOAD: 'false'
       IMAGE: ghcr.io/caporro/loadmission-runner
       TARGET: ${{ matrix.target }}
     steps:
