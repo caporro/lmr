@@ -22,14 +22,14 @@ test("a repeated publish returns the installed receipt and records exact deadlin
   const now = Date.parse("2032-01-03T00:00:00Z");
   t.mock.timers.enable({ apis: ["Date"], now });
   const { db, root } = local(t);
-  assert.equal(await projectDirectory(root), root);
+  await assert.doesNotReject(async () => assert.equal(await projectDirectory(root), root));
   const at = new Date(now).toISOString();
   const zip = archive(1, { schedule: { at } });
   const { manifest } = await unpack(zip);
   const put = () => db.publish(manifest, zip, digest(zip), true);
   const original = put();
   assert.equal(db.mission("triage").last_skipped?.reason, "deadline_passed");
-  assert.deepEqual(put(), { installed: false, receipt: original.receipt });
+  assert.doesNotThrow(() => assert.deepEqual(put(), { installed: false, receipt: original.receipt }));
   const cron = archive(1, { mission_id: "periodic", schedule: { cron: "* * * * *", timezone: "UTC" } });
   db.publish((await unpack(cron)).manifest, cron, digest(cron), true);
   const first = db.tick(now + 60000, 1);
