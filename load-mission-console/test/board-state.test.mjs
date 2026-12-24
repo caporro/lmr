@@ -9,7 +9,7 @@ test("the snapshot counts active and waiting runs separately and refreshes after
   handlers["GET /missions"] = () => ({ items: [{ id: "job" }] });
   handlers["GET /missions/job"] = () => ({ mission_id: "job", version: 1, enabled: true });
   handlers["GET /runs"] = () => ({
-    items: ["running", "queued", "queued", "failed"].map((status, i) => ({
+    items: ["running", "queued", "queued", "failed", "succeeded"].map((status, i) => ({
       mission_id: "job",
       run_id: "run" + i,
       status,
@@ -30,6 +30,11 @@ test("the snapshot counts active and waiting runs separately and refreshes after
     await assert.rejects(fleet.publish(owner, "job", rid, revision), { status });
     assert.equal(calls.filter((s) => s === "GET /info").length, status === 409 ? 1 : 0);
   }
+  // An explicit rejection triggers fresh validation before the next write.
+  calls.length = 0;
+  handlers["GET /parameters"] = () => ({ parameters: { model: { type: "string", required: true } } });
+  await assert.rejects(fleet.publish(owner, "job", rid, revision), { status: 422 });
+  assert.deepEqual(calls, ["GET /parameters"]);
 });
 test("an initially missing publication can retry an uncertain create without a second lookup", async (t) => {
   const { fleet, missions, rid, handlers, calls } = await fleetFixture(t);
@@ -39,6 +44,8 @@ test("an initially missing publication can retry an uncertain create without a s
   await assert.rejects(fleet.publish(owner, "job", rid, revision), { status: 500 });
   handlers["POST /missions"] = () => ({ mission_id: "job", version: 1 });
   await assert.doesNotReject(fleet.publish(owner, "job", rid, revision));
+  // Once during the initial validation and once in the post-success refresh.
+  assert.equal(calls.filter((k) => k === "GET /parameters").length, 2);
   assert.equal(calls.filter((k) => k === "GET /missions/job").length, 1);
   assert.equal(calls.filter((k) => k === "POST /missions").length, 2);
 });
