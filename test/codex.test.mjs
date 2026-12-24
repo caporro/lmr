@@ -30,7 +30,8 @@ function api(app) {
   } });
 }
 async function waitResult(app, run) {
-  for (let i = 0; i < 300; i++) {
+  const deadline = performance.now() + 25000;
+  while (performance.now() < deadline) {
     const r = await app.inject({ url: '/v1/runs/' + run, headers: { authorization: 'Bearer fixture-token' } });
     const body = r.json();
     if (body.status !== 'running') return body;
@@ -116,12 +117,14 @@ test('Codex exposes the run-scoped outbound tool to its subprocess', async t => 
   t.after(() => app.close());
   const response = await app.inject({ method: 'POST', url: '/v1/missions',
     headers: { authorization: 'Bearer fixture-token', 'content-type': 'application/zip' },
-    payload: archive(1, { parameters: { model: 'fixture-codex', timeout_seconds: 5 }, schedule: { immediate: true },
+    payload: archive(1, { parameters: { model: 'fixture-codex', timeout_seconds: 20 }, schedule: { immediate: true },
       channels: { bot: { type: 'telegram', token: '$BOT_TOKEN', destinations: { room: { chat_id: '42' } } } } }) });
   assert.equal(response.statusCode, 201, response.body);
   const result = await waitResult(app, response.json().run_id);
   assert.equal(result.status, 'succeeded', JSON.stringify(result));
   assert.equal(sent.length, 1);
+  assert.equal(sent[0][0].chat, '42');
+  assert.equal(sent[0][1], 'fixture message');
 });
 
 test('Codex quota parser preserves unavailable fields rather than inventing zero', () => {

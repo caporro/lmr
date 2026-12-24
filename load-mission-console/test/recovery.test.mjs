@@ -119,7 +119,6 @@ test("lost publish/start responses, corrupted attachment and lost ACK survive re
   );
   reopen();
   const receipt = await ops.fleet.start(u.id, rid, mid, "stable-request");
-  await delay(100);
   const remote = async (path) =>
     (
       await runner.inject({
@@ -127,7 +126,15 @@ test("lost publish/start responses, corrupted attachment and lost ACK survive re
         headers: { authorization: "Bearer " + secret },
       })
     ).json();
-  assert.equal((await remote("/v1/runs")).items.length, 1);
+  const until = performance.now() + 15000;
+  let completed;
+  do {
+    completed = await remote("/v1/runs/" + receipt.run_id);
+    if (completed.status !== "running") break;
+    await delay(20);
+  } while (performance.now() < until);
+  assert.equal(completed.status, "succeeded");
+  assert.deepEqual((await remote("/v1/runs")).items.map(r => r.run_id), [receipt.run_id]);
   assert.equal((await remote("/v1/outbox")).items.length, 1);
   const run = receipt.run_id;
   await assert.rejects(

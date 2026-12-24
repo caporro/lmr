@@ -421,7 +421,17 @@ test("sessions, isolation and a complete MCP → LRP → archive lifecycle", asy
       ({ run_id: run } = await tool(writer, "start_mission", args));
       assert.equal((await tool(writer, "start_mission", args)).run_id, run);
       await consoleServer.close();
-      await delay(600);
+      const deadline = performance.now() + 15000;
+      let status;
+      do {
+        status = (await first.inject({
+          url: "/v1/runs/" + run,
+          headers: { authorization: "Bearer " + token },
+        })).json().status;
+        if (status !== "running") break;
+        await delay(20);
+      } while (performance.now() < deadline);
+      assert.equal(status, "succeeded");
       await open();
       const c = await mcp(raw);
       const cards = await tool(c, "list_runners", { refresh: true });

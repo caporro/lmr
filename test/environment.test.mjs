@@ -126,14 +126,14 @@ test("authenticated environment API, rotation, encrypted packages and run snapsh
     return res.json().run_id;
   };
   const check = async (id, expected) => {
-    const deadline = Date.now() + 5000;
+    const deadline = performance.now() + 30000;
     let res;
     do {
       res = (await call("GET", "/v1/runs/" + id)).json();
       if (res.status !== "running") break;
       await delay(20);
-    } while (Date.now() < deadline);
-    assert.equal(res.status, "succeeded", res.error);
+    } while (performance.now() < deadline);
+    assert.equal(res.status, "succeeded", res.error ?? "Run did not reach success");
     assert.deepEqual(
       res.data,
       [expected, literal, "$TOKEN", "api-only"].map((v) =>

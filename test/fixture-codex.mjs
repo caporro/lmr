@@ -2,8 +2,6 @@
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 const args = process.argv.slice(2);
 assert.equal(process.env.LRP_TOKEN, undefined);
 assert.equal(process.env.LRP_SECRETS_KEY, undefined);
@@ -44,6 +42,8 @@ if (args[0] === 'app-server') {
   if (existsSync('package/fail')) { console.error('secret upstream diagnostics'); process.exit(3); }
   const mcpUrl = args.find(a => a.startsWith('mcp_servers.lrp.url='));
   if (mcpUrl) {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
     const header = args.find(a => a.startsWith('mcp_servers.lrp.http_headers='));
     const token = JSON.parse(header.slice(header.indexOf('Authorization=') + 14, -1));
     const client = new Client({ name: 'codex-fixture', version: '1' });
