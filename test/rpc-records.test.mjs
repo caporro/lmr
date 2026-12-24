@@ -39,7 +39,10 @@ test("Antigravity preserves zero tokens, omits absent usage and enforces 4 MiB i
     usage: { input_tokens: 0, output_tokens: 2, total_tokens: -1 },
   });
   response(text.padEnd(4 * mib));
-  const result = await run(harness);
+  let result;
+  await assert.doesNotReject(async () => {
+    result = await run(harness);
+  });
   assert.equal(result.status, "succeeded");
   assert.deepEqual(result.usage?.items, [
     { provider: "google", model: "fixture", input_tokens: 0, output_tokens: 2 },
@@ -71,7 +74,7 @@ test("Codex distinguishes partial records, zero counters, probe errors and overs
   const tail = '{"id":2,"result":{"answer":true}}';
   shell('read init\necho \'{"id":1,"result":{}}\'\nread ack\nread call\ncat "' + reply + '"');
   writeFileSync(reply, tail.padEnd(4 * mib - prefix.length - 1) + "\n");
-  assert.deepEqual(await codexRpc(bin, "fixture"), { answer: true });
+  await assert.doesNotReject(async () => assert.deepEqual(await codexRpc(bin, "fixture"), { answer: true }));
   writeFileSync(reply, tail.padEnd(4 * mib - prefix.length) + "\n");
   await assert.rejects(codexRpc(bin, "fixture"), /exceeded output/);
   writeFileSync(reply, "{}\n");
@@ -115,18 +118,20 @@ test("Pi session counters cannot regress and estimated costs require positive us
     const echo = (i) => "echo '" + JSON.stringify(events[i]) + "'";
     shell(["read set", echo(0), "read prompt", echo(1), echo(2), echo(3), "read stats", echo(4)].join("\n"));
     const stop = new AbortController().signal;
+    const active = AbortSignal.timeout(10000);
     const result = await runPiRpc({
       bin,
       cwd: dir,
       args: [],
       env: { PATH: process.env.PATH },
-      active: stop,
+      active,
       stop,
       provider: "fixture",
       model: "demo",
       pricingRef: "local",
       prompt: "test",
     });
+    active.throwIfAborted();
     assert.equal(result.status, "succeeded");
     return result.usage;
   };
