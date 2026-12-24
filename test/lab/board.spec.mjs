@@ -95,7 +95,10 @@ test("board shows the active count, exact quotas and receipt actions and returns
   await page.locator('[data-tab="Versions"]').click();
   await check(page.getByText("Publication receipts")).toBeVisible();
   expect(await page.getByRole("button", { name: "Publish after v2" }).count()).toBe(1);
-  expect(await page.getByRole("button", { name: "Retry publication" }).count()).toBe(1);
+  const retry = page.getByRole("button", { name: "Retry publication" });
+  expect(await retry.count()).toBe(1);
+  expect(await retry.getAttribute("data-version")).toBe("2");
+  expect(await retry.getAttribute("data-runner")).toBe("r");
   await go("runners");
   await page.locator('[data-action="runner-info"]').click();
   const quota = page.locator(".quota");
